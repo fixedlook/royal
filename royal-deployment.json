@@ -8,39 +8,45 @@
   "site_url": "https://royal-nq.netlify.app",
   "admin_url": "https://app.netlify.com/projects/royal-nq",
   "account_slug": "lolupthere",
-  "last_deploy_id": "6aca86510f83c2bb3fe6c332",
-  "last_deploy_url": "https://6aca86510f83c2bb3fe6c332--pulse-nq.netlify.app",
-  "last_published_at": "2026-10-10T18:39:15.837Z",
+  "last_deploy_id": null,
+  "last_deploy_url": null,
+  "last_published_at": null,
   "website_visibility": "public",
   "source_visibility": "private_github",
-  "last_verified_at": "2026-10-10T19:23:28.902Z",
-  "requested_site_name": "royal-nq",
-  "requested_site_url": "https://royal-nq.netlify.app",
+  "last_verified_at": "2026-10-10T20:00:16.392Z",
   "site_rename_status": "verified",
   "last_live_check": {
     "url": "https://royal-nq.netlify.app",
-    "page_title": "Pulse — NQ News Intelligence",
-    "royal_branding_visible": false,
-    "checked_at": "2026-10-10T19:40:06.844Z"
+    "page_title": "Royal — NQ News Intelligence",
+    "royal_branding_visible": true,
+    "commit": "34c5e31168682cb92a5e813cf7c4e0b5e0cffabb",
+    "built_at": "2026-10-10T19:54:16.740Z",
+    "checked_at": "2026-10-10T20:00:16.392Z",
+    "version_url": "https://royal-nq.netlify.app/version.json"
   },
   "github_connection": {
     "status": "confirmed",
     "repository": "fixedlook/royal",
     "evidence": "Netlify bot and checks on pull request #1"
   },
-  "pending_release": {
+  "pending_release": null,
+  "historical_deployment": {
+    "deploy_id": "6aca86510f83c2bb3fe6c332",
+    "deploy_url": "https://6aca86510f83c2bb3fe6c332--pulse-nq.netlify.app",
+    "published_at": "2026-10-10T18:39:15.837Z"
+  },
+  "production_branch": "main",
+  "last_verified_commit": "34c5e31168682cb92a5e813cf7c4e0b5e0cffabb",
+  "last_release": {
     "pull_request_number": 1,
     "pull_request_url": "https://github.com/fixedlook/royal/pull/1",
-    "head_branch": "arena/b7cce056-royal",
-    "base_branch": "main",
-    "preview_deploy_id": "6aca93b0e0c1ac0008e596a0",
-    "preview_status": "failed",
-    "preview_log_url": "https://app.netlify.com/projects/royal-nq/deploys/6aca93b0e0c1ac0008e596a0",
-    "failure_reason": "Build failed: unrecognized Git contributor. Netlify allows one contributor on this private-repository plan and recommends linking the owner's Git account in Manage Git contributors.",
-    "blocked_contributor": "fixedlook",
-    "blocker_type": "netlify_contributor_authorization",
-    "owner_action_required": null,
-    "contributor_link_status": "confirmed_by_owner_awaiting_retry",
-    "owner_action_completed": "Owner confirmed linking GitHub account fixedlook to Netlify via Manage Git contributors."
+    "state": "merged_and_live_verified",
+    "merged_at": "2026-10-10T19:53:58Z",
+    "merge_commit": "34c5e31168682cb92a5e813cf7c4e0b5e0cffabb",
+    "preview_deploy_id": "6aca97797741590008dfd99f",
+    "preview_status": "success",
+    "contributor": "fixedlook",
+    "contributor_authorization_status": "verified_by_successful_deploy",
+    "verification": "Production page says Royal and version.json matches the merged main commit."
   }
 }

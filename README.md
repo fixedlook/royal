@@ -88,7 +88,7 @@ Replace fixtures with normalized provider records, implement calibrated scoring 
 
 ## Production deployment
 
-Verified production destination: **https://royal-nq.netlify.app**. The existing project was renamed from `pulse-nq` to `royal-nq`; its site ID is unchanged. The source is branded **Royal**, but the latest public-site check still showed Pulse, so the new branding deployment is not yet confirmed. Source code is kept in the private GitHub repository [`fixedlook/royal`](https://github.com/fixedlook/royal). Browser-delivered HTML/CSS/JavaScript is public, as with any client-side website.
+Verified production destination: **https://royal-nq.netlify.app**. The existing project was renamed from `pulse-nq` to `royal-nq`; its site ID is unchanged. The source and live site are branded **Royal**. The production page and `/version.json` confirmed the merged release from `main`. Source code is kept in the private GitHub repository [`fixedlook/royal`](https://github.com/fixedlook/royal). Browser-delivered HTML/CSS/JavaScript is public, as with any client-side website.
 
 ### Confirmed Netlify address rename
 
@@ -96,17 +96,17 @@ The owner renamed the **existing** project to `royal-nq`. The new public URL has
 
 ### Automatic updates from GitHub (recommended)
 
-The existing Netlify project is linked to this repository: Netlify reported checks and a bot comment on [release PR #1](https://github.com/fixedlook/royal/pull/1). Its preview was blocked before compilation by **"Build failed: unrecognized Git contributor"** for GitHub account `fixedlook`. The owner's screenshot confirms the private-repository contributor allowance is the blocker, not the code or repository connection. If `fixedlook` is the owner's account, use **Manage Git contributors** in the [failed preview](https://app.netlify.com/projects/royal-nq/deploys/6aca93b0e0c1ac0008e596a0) to link that GitHub identity to the existing Netlify account, then retry. Keep the source private; do not change the plan or add paid seats without explicit owner authorization. Wait for successful checks before merging the release. Updates need **no manual file uploads or shared access tokens** once the build succeeds.
+The existing Netlify project is linked to this repository and deploys **`main`**. [Release PR #1](https://github.com/fixedlook/royal/pull/1) passed its Netlify preview checks, was merged, and was verified live. Its initial **"unrecognized Git contributor"** error was resolved by linking the owner's GitHub account `fixedlook` in Netlify; no repository visibility or hosting-plan change was made. Future updates need **no manual file uploads or shared access tokens**: test changes on the session branch, merge a passing pull request into `main`, and verify the public build.
 
 Expected settings in the **existing** [royal-nq project](https://app.netlify.com/projects/royal-nq), for reference (the GitHub link is already confirmed):
 
 1. Keep the GitHub repository `fixedlook/royal` linked under **Project configuration → Build & deploy → Continuous deployment**. Do not create a replacement Netlify project or reconnect merely because a build failed.
-2. Keep the project's configured production branch. **`main`** is the usual choice; if you already selected **`arena/b7cce056-royal`** for this session, that also works.
+2. Keep the verified production branch **`main`**. There is no need to change it to the session working branch.
 3. Leave the base directory empty. Use build command **`npm run build:site`** and publish directory **`site`**. Node 24 and the build settings are already defined in `netlify.toml`.
 
-For requested changes, edit the React source, run `npm test` and `npm run build:site`, then commit and push **only** `arena/b7cce056-royal`. When Netlify deploys `main`, open and merge a pull request from that session branch to `main`; do not switch to or push directly to `main`, and do not delete the session branch. When Netlify deploys the session branch, its pushes deploy directly. This avoids making the owner repeat setup merely because changes were on a working branch. Confirm the completed Netlify deployment before reporting that an update is live; a successful push or PR merge alone is not deployment verification.
+For requested changes, edit the React source, run `npm test` and `npm run build:site`, then commit and push **only** `arena/b7cce056-royal`. Open and merge a pull request from that session branch to `main`; do not switch to or push directly to `main`, and do not delete the session branch. This avoids making the owner repeat setup merely because changes were on a working branch. Confirm the completed Netlify deployment before reporting that an update is live; a successful push or PR merge alone is not deployment verification.
 
-The production build also generates `/version.json` with the app name, build timestamp, and Netlify's `COMMIT_REF` (or `null` for a local build). This public, non-secret file helps confirm the exact Git commit served by the existing site.
+The production build also generates `/version.json` with the app name, build timestamp, and Netlify's `COMMIT_REF` (or `null` for a local build). This public, non-secret file helps confirm the exact Git commit served by the existing site. Production builds do not necessarily report GitHub commit checks, so verify this manifest and the actual page content rather than treating an empty GitHub status list as a deployment failure.
 
 The repository configuration does not establish the Netlify/GitHub link by itself. The previous session's temporary Netlify login is not present in this checkout. Netlify CLI's browser-approval login stores authorization in the environment that initiated it; it is not automatically shared across agent environments. At the latest check, this runtime could not reach the Netlify API, which also prevents starting that login flow here. Git-connected Netlify builds do not require sharing Netlify credentials with this runtime.
 
