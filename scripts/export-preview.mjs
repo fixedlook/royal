@@ -37,6 +37,7 @@ const licenses = ['syne', 'manrope', 'geist-mono'].map(name => {
   return fs.existsSync(file) ? `${name.toUpperCase()}\n${fs.readFileSync(file, 'utf8')}` : '';
 }).filter(Boolean).join('\n\n');
 if (licenses) html = html.replace('</head>', `<!-- Embedded typeface license notices\n${licenses.replace(/-->/g, '-- >')}\n-->\n</head>`);
-const destination = path.join(root, '..', 'Pulse-preview.html');
+const destination = path.join(root, '.artifacts', 'Pulse-preview.html');
+fs.mkdirSync(path.dirname(destination), { recursive: true });
 fs.writeFileSync(destination, html);
 console.log(`Standalone preview created: ${destination} (${Math.round(Buffer.byteLength(html) / 1024)} KB)`);

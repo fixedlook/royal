@@ -69,7 +69,7 @@ Home is the default. `#radar`, `#watchlist`, `#calendar` and `#alerts` support d
 npm run export:preview
 ```
 
-Creates `Pulse-preview.html` in the parent directory. Scripts, CSS, favicon, fonts and dragon image are embedded; no server or network connection is needed. Saved state persists only for the current session in file viewers that disallow browser storage.
+Creates `.artifacts/Pulse-preview.html` inside the repository (ignored by Git). Scripts, CSS, favicon, fonts and dragon image are embedded; no server or network connection is needed. Saved state persists only for the current session in file viewers that disallow browser storage. The HTML snapshots and source ZIP uploaded at the repository root are historical exports, not build inputs.
 
 ## UI checks
 
@@ -86,14 +86,29 @@ Replace fixtures with normalized provider records, implement calibrated scoring 
 
 ## Production deployment
 
-Production destination: **https://pulse-nq.netlify.app**. The website build is public; the original project remains in the private workspace, with no public GitHub repository. Only generated website files are uploaded.
+Production destination: **https://pulse-nq.netlify.app**. Source code is kept in the private GitHub repository [`fixedlook/royal`](https://github.com/fixedlook/royal). Browser-delivered HTML/CSS/JavaScript is public, as with any client-side website.
 
-**For future changes requested in this chat:** edit the original React project, run the relevant UI checks, and run `npm run deploy:site`. That command rebuilds the self-contained website and publishes to the existing Netlify site ID; it does not create a replacement site or change the public URL.
+### Automatic updates from GitHub (recommended)
 
-- `npm run build:site` builds the standalone production directory `site/`.
-- `npm run deploy:site` rebuilds and publishes the existing production website.
+The existing Netlify project can build directly from this repository. Once linked, future updates need **no manual file uploads or shared access tokens**.
+
+One-time owner setup in the **existing** [pulse-nq project](https://app.netlify.com/projects/pulse-nq):
+
+1. Open **Project configuration → Build & deploy → Continuous deployment**, then link the GitHub repository `fixedlook/royal`. Do not create a replacement Netlify project.
+2. Set the production branch to **`arena/b7cce056-royal`**, the branch used by this Arena session.
+3. Leave the base directory empty. Use build command **`npm run build:site`** and publish directory **`site`**. Node 24 and the build settings are already defined in `netlify.toml`.
+
+For requested changes, edit the React source, run `npm test` and `npm run build:site`, then commit and push **only** `arena/b7cce056-royal`. Netlify builds and publishes to the same production URL when that link and matching production branch are enabled. Confirm the completed Netlify deployment before reporting that an update is live; a successful push alone is not deployment verification.
+
+The repository configuration does not establish the Netlify/GitHub link by itself. The previous session's temporary Netlify login is not present in this checkout.
+
+### Direct CLI publishing (authorized environments only)
+
+- `npm run build:site` creates the standalone production directory `site/`.
+- `npm run deploy:site` rebuilds and publishes to the existing site ID when Netlify authorization and network access are available. It does not create a site or change the URL.
+- Use a Netlify CLI login outside the repository or a securely supplied `NETLIFY_AUTH_TOKEN`. An isolated login home can be selected with `NETLIFY_AUTH_HOME`. Never paste credentials into chat or commit them.
 - `netlify.toml` supplies route fallback, fresh-version caching, and basic response headers.
-- Non-secret site IDs, URLs, and deployment status are in `../pulse-deployment.json`.
-- Hosting credentials are stored outside the saved workspace in a temporary authentication home. Never commit or export access tokens. If the runtime/session loses authorization, ask the owner to authorize Netlify again, then deploy to the **same** site ID.
+- Non-secret site IDs, URLs, and the **last known** deployment snapshot are in `pulse-deployment.json` at the repository root. These historical timestamps do not prove a new deployment occurred.
+- Generated previews and production output are ignored by Git; builds use current source, not the uploaded HTML snapshots or source ZIP.
 
 Hosting does not change the UI-only scope: market records, news, scores, and calendar values remain fictional fixtures.
