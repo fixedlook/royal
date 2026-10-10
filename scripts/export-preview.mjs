@@ -31,13 +31,13 @@ html = html.replace(/<script[^>]*src="([^"]+)"[^>]*><\/script>/g, (_, url) => {
 
 const icon = fs.readFileSync(path.join(root, 'public', 'favicon.svg')).toString('base64');
 html = html.replace('href="/favicon.svg"', `href="data:image/svg+xml;base64,${icon}"`);
-html = html.replace('<html lang="en">', '<!-- Pulse: front-end UI preview. All market data and scores are fictional. -->\n<html lang="en">');
+html = html.replace('<html lang="en">', '<!-- Royal: front-end UI preview. All market data and scores are fictional. -->\n<html lang="en">');
 const licenses = ['syne', 'manrope', 'geist-mono'].map(name => {
   const file = path.join(root, 'font-licenses', `${name}-LICENSE.txt`);
   return fs.existsSync(file) ? `${name.toUpperCase()}\n${fs.readFileSync(file, 'utf8')}` : '';
 }).filter(Boolean).join('\n\n');
 if (licenses) html = html.replace('</head>', `<!-- Embedded typeface license notices\n${licenses.replace(/-->/g, '-- >')}\n-->\n</head>`);
-const destination = path.join(root, '.artifacts', 'Pulse-preview.html');
+const destination = path.join(root, '.artifacts', 'Royal-preview.html');
 fs.mkdirSync(path.dirname(destination), { recursive: true });
 fs.writeFileSync(destination, html);
 console.log(`Standalone preview created: ${destination} (${Math.round(Buffer.byteLength(html) / 1024)} KB)`);

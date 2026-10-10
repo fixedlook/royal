@@ -1,4 +1,4 @@
-# Pulse — NQ news intelligence UI
+# Royal — NQ news intelligence UI
 
 A responsive, front-end-only Nasdaq futures news workspace. The **Silver** revision combines pearl-white surfaces, silver/graphite accents, frosted glass, architectural typography, a flowing Chinese-dragon sculpture, and coordinated idle motion. The active UI is fully monochrome—no purple accents.
 
@@ -69,7 +69,7 @@ Home is the default. `#radar`, `#watchlist`, `#calendar` and `#alerts` support d
 npm run export:preview
 ```
 
-Creates `.artifacts/Pulse-preview.html` inside the repository (ignored by Git). Scripts, CSS, favicon, fonts and dragon image are embedded; no server or network connection is needed. Saved state persists only for the current session in file viewers that disallow browser storage. The HTML snapshots and source ZIP uploaded at the repository root are historical exports, not build inputs.
+Creates `.artifacts/Royal-preview.html` inside the repository (ignored by Git). Scripts, CSS, favicon, fonts and dragon image are embedded; no server or network connection is needed. Saved state persists only for the current session in file viewers that disallow browser storage. The HTML snapshots and source ZIP uploaded at the repository root are historical exports, not build inputs.
 
 ## UI checks
 
@@ -78,7 +78,9 @@ npx playwright install --with-deps chromium
 npm test
 ```
 
-Twenty-five end-to-end checks cover existing search/filter/sort/watchlist/calendar/alert/preferences workflows, Home/radar navigation, artwork loading, fonts/glass, pointer and keyboard interaction, phone tap zoom, motion preferences, responsive overflow at 320–1440 px, all three signal-brief dismissal paths, retained exit transitions, scroll unlocking and rapid reopening, the neutral gray palette, running idle decorations with unchanged scores, and app/OS idle-motion suppression.
+Twenty-eight end-to-end checks cover existing search/filter/sort/watchlist/calendar/alert/preferences workflows, Home/radar navigation, artwork loading, fonts/glass, pointer and keyboard interaction, phone tap zoom, motion preferences, responsive overflow at 320–1440 px, all three signal-brief dismissal paths, retained exit transitions, scroll unlocking and rapid reopening, the neutral gray palette, running idle decorations with unchanged scores, app/OS idle-motion suppression, Royal branding across workspace views, and retention of existing locally saved preferences.
+
+The original `pulse.*` browser-storage keys are retained so rebranding does not reset preferences at the existing address. A domain rename uses a different browser origin; local watchlists and preferences do not automatically transfer to the new address.
 
 ## Future integrations
 
@@ -86,7 +88,11 @@ Replace fixtures with normalized provider records, implement calibrated scoring 
 
 ## Production deployment
 
-Production destination: **https://pulse-nq.netlify.app**. Source code is kept in the private GitHub repository [`fixedlook/royal`](https://github.com/fixedlook/royal). Browser-delivered HTML/CSS/JavaScript is public, as with any client-side website.
+Last verified production destination: **https://pulse-nq.netlify.app**. The app is now branded **Royal**; the requested new address is **https://royal-nq.netlify.app**, pending the provider-side project rename. Source code is kept in the private GitHub repository [`fixedlook/royal`](https://github.com/fixedlook/royal). Browser-delivered HTML/CSS/JavaScript is public, as with any client-side website.
+
+### Requested Netlify address rename
+
+Rename the **existing** `pulse-nq` project to `royal-nq` in Netlify, if that name is available. Do not create another project: keep site ID `9342246b-151d-4175-bcc2-75667dfeeda9` and its current GitHub connection. A source-code change or Git push cannot rename the Netlify-provided domain. Once the rename is confirmed, update `site_name`, `site_url`, and `admin_url` in `royal-deployment.json`; the requested fields are not proof that the new address is active.
 
 ### Automatic updates from GitHub (recommended)
 
@@ -108,7 +114,7 @@ The repository configuration does not establish the Netlify/GitHub link by itsel
 - `npm run deploy:site` rebuilds and publishes to the existing site ID when Netlify authorization and network access are available. It does not create a site or change the URL.
 - Use a Netlify CLI login outside the repository or a securely supplied `NETLIFY_AUTH_TOKEN`. An isolated login home can be selected with `NETLIFY_AUTH_HOME`. Never paste credentials into chat or commit them.
 - `netlify.toml` supplies route fallback, fresh-version caching, and basic response headers.
-- Non-secret site IDs, URLs, and the **last known** deployment snapshot are in `pulse-deployment.json` at the repository root. These historical timestamps do not prove a new deployment occurred.
+- Non-secret site IDs, URLs, and the **last known** deployment snapshot are in `royal-deployment.json` at the repository root. These historical timestamps do not prove a new deployment occurred.
 - Generated previews and production output are ignored by Git; builds use current source, not the uploaded HTML snapshots or source ZIP.
 
 Hosting does not change the UI-only scope: market records, news, scores, and calendar values remain fictional fixtures.

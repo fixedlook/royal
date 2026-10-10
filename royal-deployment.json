@@ -13,5 +13,8 @@
   "last_published_at": "2026-10-10T18:39:15.837Z",
   "website_visibility": "public",
   "source_visibility": "private_github",
-  "last_verified_at": "2026-10-10T18:43:23.560Z"
+  "last_verified_at": "2026-10-10T18:43:23.560Z",
+  "requested_site_name": "royal-nq",
+  "requested_site_url": "https://royal-nq.netlify.app",
+  "site_rename_status": "pending_owner_action"
 }

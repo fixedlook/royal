@@ -4,11 +4,11 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const stateFile = path.join(root, 'pulse-deployment.json');
+const stateFile = path.join(root, 'royal-deployment.json');
 if (!fs.existsSync(stateFile)) throw new Error('Deployment metadata is missing. Restore the existing Netlify site configuration; do not create a replacement site.');
 const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 if (state.provider !== 'netlify' || !state.site_id) throw new Error('The existing Netlify site ID must be configured before publishing.');
-if (process.env.NETLIFY_SITE_ID && process.env.NETLIFY_SITE_ID !== state.site_id) throw new Error('NETLIFY_SITE_ID does not match the existing Pulse site. Refusing to publish to a different site.');
+if (process.env.NETLIFY_SITE_ID && process.env.NETLIFY_SITE_ID !== state.site_id) throw new Error('NETLIFY_SITE_ID does not match the existing Royal site. Refusing to publish to a different site.');
 if (!fs.existsSync(path.join(root, 'site', 'index.html'))) throw new Error('Build the website with npm run build:site first.');
 
 // Prefer Netlify's GitHub integration for automatic builds. Direct publishing
@@ -22,10 +22,10 @@ if (process.env.NETLIFY_AUTH_HOME) {
 const configHome = env.XDG_CONFIG_HOME || (env.HOME && path.join(env.HOME, '.config'));
 const hasLocalConfig = configHome && fs.existsSync(path.join(configHome, 'netlify', 'config.json'));
 if (!env.NETLIFY_AUTH_TOKEN && !hasLocalConfig) {
-  throw new Error('Netlify authorization is not available in this session. Link the existing pulse-nq site to fixedlook/royal for automatic Git deployments, or authorize the Netlify CLI outside the repository. No replacement site was created.');
+  throw new Error(`Netlify authorization is not available in this session. Link the existing ${state.site_name} site to fixedlook/royal for automatic Git deployments, or authorize the Netlify CLI outside the repository. No replacement site was created.`);
 }
 
-const deployArgs = ['deploy', '--prod', '--no-build', '--dir', path.join(root, 'site'), '--site', state.site_id, '--message', 'Pulse update from Arena', '--json'];
+const deployArgs = ['deploy', '--prod', '--no-build', '--dir', path.join(root, 'site'), '--site', state.site_id, '--message', 'Royal update from Arena', '--json'];
 const args = ['--yes', '--package=node@24', '--package=netlify-cli@27.12.0', '--', 'netlify', ...deployArgs];
 console.log(`Publishing to the existing site: ${state.site_url}`);
 const child = spawn('npx', args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
