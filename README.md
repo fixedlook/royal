@@ -96,11 +96,11 @@ The owner renamed the **existing** project to `royal-nq`. The new public URL has
 
 ### Automatic updates from GitHub (recommended)
 
-The existing Netlify project can build directly from this repository. Once linked, future updates need **no manual file uploads or shared access tokens**.
+The existing Netlify project is linked to this repository: Netlify reported checks and a bot comment on [release PR #1](https://github.com/fixedlook/royal/pull/1). Its preview was blocked before compilation by **"Build failed: unrecognized Git contributor"** for GitHub account `fixedlook`. The owner's screenshot confirms the private-repository contributor allowance is the blocker, not the code or repository connection. If `fixedlook` is the owner's account, use **Manage Git contributors** in the [failed preview](https://app.netlify.com/projects/royal-nq/deploys/6aca93b0e0c1ac0008e596a0) to link that GitHub identity to the existing Netlify account, then retry. Keep the source private; do not change the plan or add paid seats without explicit owner authorization. Wait for successful checks before merging the release. Updates need **no manual file uploads or shared access tokens** once the build succeeds.
 
-One-time owner setup in the **existing** [royal-nq project](https://app.netlify.com/projects/royal-nq):
+Expected settings in the **existing** [royal-nq project](https://app.netlify.com/projects/royal-nq), for reference (the GitHub link is already confirmed):
 
-1. Open **Project configuration → Build & deploy → Continuous deployment**, then link the GitHub repository `fixedlook/royal`. Do not create a replacement Netlify project.
+1. Keep the GitHub repository `fixedlook/royal` linked under **Project configuration → Build & deploy → Continuous deployment**. Do not create a replacement Netlify project or reconnect merely because a build failed.
 2. Keep the project's configured production branch. **`main`** is the usual choice; if you already selected **`arena/b7cce056-royal`** for this session, that also works.
 3. Leave the base directory empty. Use build command **`npm run build:site`** and publish directory **`site`**. Node 24 and the build settings are already defined in `netlify.toml`.
 

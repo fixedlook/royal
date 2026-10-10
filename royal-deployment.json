@@ -19,8 +19,28 @@
   "site_rename_status": "verified",
   "last_live_check": {
     "url": "https://royal-nq.netlify.app",
-    "page_title": "Pulse \u2014 NQ News Intelligence",
+    "page_title": "Pulse — NQ News Intelligence",
     "royal_branding_visible": false,
-    "checked_at": "2026-10-10T19:23:28.902Z"
+    "checked_at": "2026-10-10T19:40:06.844Z"
+  },
+  "github_connection": {
+    "status": "confirmed",
+    "repository": "fixedlook/royal",
+    "evidence": "Netlify bot and checks on pull request #1"
+  },
+  "pending_release": {
+    "pull_request_number": 1,
+    "pull_request_url": "https://github.com/fixedlook/royal/pull/1",
+    "head_branch": "arena/b7cce056-royal",
+    "base_branch": "main",
+    "preview_deploy_id": "6aca93b0e0c1ac0008e596a0",
+    "preview_status": "failed",
+    "preview_log_url": "https://app.netlify.com/projects/royal-nq/deploys/6aca93b0e0c1ac0008e596a0",
+    "failure_reason": "Build failed: unrecognized Git contributor. Netlify allows one contributor on this private-repository plan and recommends linking the owner's Git account in Manage Git contributors.",
+    "blocked_contributor": "fixedlook",
+    "blocker_type": "netlify_contributor_authorization",
+    "owner_action_required": null,
+    "contributor_link_status": "confirmed_by_owner_awaiting_retry",
+    "owner_action_completed": "Owner confirmed linking GitHub account fixedlook to Netlify via Manage Git contributors."
   }
 }
