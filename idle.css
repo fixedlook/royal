@@ -1,0 +1,175 @@
+/* PULSE / SILVER — a living interface, without moving the information. */
+:root {
+  --bg:#f5f5f5;
+  --text:#303030;
+  --muted:#727272;
+  --electric:#929292;
+  --ice:#b8b8b8;
+  --graphite:#8b8b8b;
+  --border:#dedede;
+  --idle-speed:11s;
+  --idle-delay:0s;
+}
+.confidence-card { background:linear-gradient(135deg,#ffffffd6,#ededed82); }
+.trap-card { background:linear-gradient(135deg,#ffffffc8,#eaeaea88); }
+.bullish-segment { background:linear-gradient(90deg,#a8a8a8,#bcbcbc); }
+.bearish-segment { background:#b3b3b3; }
+.neutral-segment { background:#d1d1d1; }
+.risk-scale > span:nth-child(1) { background:linear-gradient(90deg,#a7a7a7,#b8b8b8); }
+.risk-scale > span:nth-child(2) { background:#c4c4c4; }
+.risk-scale > span:nth-child(3) { background:#d7d7d7; }
+.brand-mark, .icon-button, .feature-icon { color:#929292; }
+.primary-button, .header-launch, .hero-cta { background:linear-gradient(120deg,#454545,#686868); border-color:#a6a6a6b8; }
+.primary-button:hover, .header-launch:hover, .hero-cta:hover { background:linear-gradient(120deg,#5c5c5c,#838383); }
+.hero-copy h1 > span { background-image:linear-gradient(105deg,#575757,#858585 60%,#666666); background-size:200% 100%; animation:ink-reflection 14s ease-in-out infinite; }
+@keyframes ink-reflection { 0%,100% { background-position:0% 50%; } 50% { background-position:100% 50%; } }
+
+/* Every glass surface gets a slow, silver edge reflection. The panel, its
+   text and its click targets remain stationary, so idle never harms reading. */
+.market-snapshot, .calendar-panel, .alert-rule-card, .alerts-notice,
+.risk-note, .home-closing, .modal, .news-drawer, .hero-lens {
+  position:relative;
+  isolation:isolate;
+}
+/* The hero lens keeps its existing absolute composition. */
+.hero-lens { position:absolute; }
+.overview-card::after, .story-card::after, .context-card::after,
+.feature-card::after, .market-snapshot::after, .calendar-panel::after,
+.alert-rule-card::after, .alerts-notice::after, .risk-note::after,
+.home-closing::after, .popover::after, .modal::after, .news-drawer::after,
+.hero-lens::after {
+  content:'';
+  position:absolute;
+  inset:0;
+  z-index:0;
+  border-radius:inherit;
+  padding:1px;
+  pointer-events:none;
+  background:linear-gradient(115deg,#a9a9a930 8%,#ffffffee 29%,#b5b5b55e 45%,#fffffff5 58%,#a9a9a92e 82%);
+  background-size:280% 100%;
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;
+  mask-composite:exclude;
+  opacity:.75;
+  animation:silver-edge var(--idle-speed) var(--idle-delay) ease-in-out infinite;
+}
+@keyframes silver-edge {
+  0%,100% { background-position:0% 50%; opacity:.5; }
+  50% { background-position:100% 50%; opacity:1; }
+}
+.overview-card:nth-child(1) { --idle-delay:-1s; --idle-speed:9s; }
+.overview-card:nth-child(2) { --idle-delay:-4s; --idle-speed:10s; }
+.overview-card:nth-child(3) { --idle-delay:-7s; --idle-speed:11s; }
+.story-card:nth-child(3n+1), .feature-card:nth-child(1) { --idle-delay:-2s; }
+.story-card:nth-child(3n+2), .feature-card:nth-child(2), .context-card:nth-child(2) { --idle-delay:-5s; }
+.story-card:nth-child(3n+3), .feature-card:nth-child(3) { --idle-delay:-8s; }
+.overview-card::before, .story-card::before, .feature-card::before,
+.context-card::before { animation:surface-breath 8s var(--idle-delay) ease-in-out infinite; }
+@keyframes surface-breath { 0%,100% { opacity:.25; } 50% { opacity:.85; } }
+.overview-card:hover::before, .story-card:hover::before,
+.feature-card:hover::before, .context-card:hover::before,
+.overview-card:focus-within::before, .story-card:focus-within::before,
+.feature-card:focus-within::before, .context-card:focus-within::before {
+  animation:none;
+  opacity:1;
+}
+.overview-card:hover::after, .story-card:hover::after,
+.feature-card:hover::after, .context-card:hover::after,
+.popover:hover::after { animation-play-state:paused; }
+
+/* The three session cards: a breathing bias icon, a traveling bar highlight,
+   an orbiting confidence glint, and a trap beacon at the same fixed score. */
+.bias-arrow { animation:bias-halo 5s ease-in-out infinite; }
+.bias-arrow > svg { animation:bias-drift 5s ease-in-out infinite; }
+@keyframes bias-halo {
+  0%,100% { box-shadow:0 4px 13px #8a8a8a0a,0 0 0 0 #afafaf00; }
+  50% { box-shadow:0 7px 20px #7b7b7b16,0 0 18px #bfbfbf26; }
+}
+@keyframes bias-drift { 0%,100% { transform:translate(0,0); opacity:.8; } 50% { transform:translate(1px,-2px); opacity:1; } }
+.sentiment-distribution, .range-track, .mini-meter,
+.drivers > div > i { position:relative; overflow:hidden; }
+.sentiment-distribution::after, .range-track::after, .mini-meter::after,
+.drivers > div > i::after {
+  content:''; position:absolute; top:0; bottom:0; left:0; width:30%;
+  background:linear-gradient(100deg,transparent,#ffffffb3,transparent);
+  pointer-events:none;
+  transform:translateX(-130%);
+  animation:meter-reflection 7.5s var(--idle-delay) ease-in-out infinite;
+}
+@keyframes meter-reflection {
+  0%,12% { transform:translateX(-130%); opacity:0; }
+  22% { opacity:1; }
+  65%,100% { transform:translateX(460%); opacity:0; }
+}
+.confidence-ring { --ring-size:61px; animation:confidence-halo 6s ease-in-out infinite; }
+.confidence-ring::after {
+  content:''; width:5px; height:5px; border-radius:50%;
+  position:absolute; top:50%; left:50%; margin:-2.5px;
+  background:#999; border:1px solid #e8e8e8;
+  box-shadow:0 0 9px #a4a4a478;
+  pointer-events:none;
+  transform:rotate(0deg) translateY(calc(var(--ring-size) * -.41));
+  animation:confidence-orbit 10s linear infinite;
+}
+.confidence-ring > svg:last-child { animation:target-breath 6s ease-in-out infinite; }
+@keyframes confidence-orbit { to { transform:rotate(360deg) translateY(calc(var(--ring-size) * -.41)); } }
+@keyframes confidence-halo { 0%,100% { filter:drop-shadow(0 0 5px #a0a0a023); } 50% { filter:drop-shadow(0 0 12px #94949448); } }
+@keyframes target-breath { 0%,100% { opacity:.6; } 50% { opacity:1; } }
+.risk-scale > i { animation:risk-beacon 4.5s ease-in-out infinite; }
+@keyframes risk-beacon {
+  0%,100% { box-shadow:0 0 0 2px #f7f7f7,0 0 0 0 #92929200; }
+  48% { box-shadow:0 0 0 2px #f7f7f7,0 0 10px 3px #92929232; }
+}
+.distribution-labels i, .driver-footer > i, .catalyst-info i,
+.notification-dot, .nav-active-dot, .calendar-days .selected-day,
+.lens-heading > i { animation:status-breath 5s var(--idle-delay) ease-in-out infinite; }
+@keyframes status-breath { 0%,100% { opacity:.65; } 50% { opacity:1; box-shadow:0 0 7px #a6a6a64d; } }
+.chart-ripple { transform-box:fill-box; transform-origin:center; animation:chart-beacon 4s ease-out infinite; }
+@keyframes chart-beacon { 0%,15% { transform:scale(.7); opacity:.4; } 75%,100% { transform:scale(1.7); opacity:0; } }
+
+/* Navigation, action controls and utility icons feel alive too, with no
+   movement of their hit area and no repeating numeric count-ups. */
+.brand-mark > svg, .small-pulse > svg { animation:brand-breath 7s ease-in-out infinite; }
+@keyframes brand-breath { 0%,100% { opacity:.65; filter:drop-shadow(0 0 1px #aaa1); } 50% { opacity:1; filter:drop-shadow(0 0 5px #aaa6); } }
+.icon-button > svg, .feature-icon > svg, .instrument-icon > svg,
+.guide-icon > svg, .alert-rule-icon > svg, .alerts-notice-icon > svg,
+.toast-check > svg { animation:icon-breath 8s ease-in-out infinite; }
+@keyframes icon-breath { 0%,100% { opacity:.75; } 50% { opacity:1; } }
+.icon-button:hover > svg, .icon-button:focus-visible > svg { animation-play-state:paused; opacity:1; }
+.primary-button::after, .header-launch::after {
+  animation:control-reflection 13s var(--idle-delay) ease-in-out infinite;
+}
+.hero-cta { overflow:hidden; }
+.hero-cta::after, .secondary-button::after, .filter-button::after {
+  content:''; position:absolute; inset:-60% -100%; pointer-events:none;
+  background:linear-gradient(110deg,transparent 38%,#ffffff25 49%,transparent 61%);
+  transform:translateX(-50%);
+  animation:control-reflection 14s var(--idle-delay) ease-in-out infinite;
+}
+.secondary-button, .filter-button { position:relative; overflow:hidden; }
+@keyframes control-reflection {
+  0%,65% { transform:translateX(-50%); opacity:0; }
+  69% { opacity:1; }
+  90% { transform:translateX(50%); opacity:1; }
+  100% { transform:translateX(50%); opacity:0; }
+}
+.hero-cta:hover::after, .secondary-button:hover::after, .filter-button:hover::after {
+  animation:action-sheen .8s var(--ease) forwards;
+}
+.site-nav button.active::after { background:linear-gradient(90deg,#aaa,#e6e6e6,#a2a2a2); background-size:220% 100%; animation:nav-reflection 9s ease-in-out infinite; }
+@keyframes nav-reflection { 0%,100% { background-position:0% 50%; } 50% { background-position:100% 50%; } }
+.global-search { animation:search-breath 12s ease-in-out infinite; }
+@keyframes search-breath { 0%,100% { box-shadow:0 3px 18px #66666603; } 50% { box-shadow:0 4px 21px #7777770c; } }
+.global-search:focus-within { animation:none; box-shadow:0 0 0 3px #99999912; }
+
+@media (max-width:1180px) { .confidence-ring { --ring-size:51px; } }
+@media (max-width:1020px) { .confidence-ring { --ring-size:47px; } }
+@media (max-width:620px) {
+  .confidence-ring { --ring-size:58px; }
+  .story-card, .context-card, .feature-card { --idle-speed:15s; }
+}
+/* Existing app/OS rules stop every animation. Hide the decorative probe as
+   well, keeping only the real 79% arc and all fully visible static values. */
+.reduce-motion .confidence-ring::after { display:none; }
+@media (prefers-reduced-motion:reduce) { .confidence-ring::after { display:none; } }

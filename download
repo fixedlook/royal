@@ -1,0 +1,12 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+qa/
+.env
+.env.*
+!.env.example
+
+# Generated production site and Netlify local linking state
+site/
+.netlify/

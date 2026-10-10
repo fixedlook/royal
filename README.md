@@ -1,0 +1,99 @@
+# Pulse — NQ news intelligence UI
+
+A responsive, front-end-only Nasdaq futures news workspace. The **Silver** revision combines pearl-white surfaces, silver/graphite accents, frosted glass, architectural typography, a flowing Chinese-dragon sculpture, and coordinated idle motion. The active UI is fully monochrome—no purple accents.
+
+**Every headline, price, calendar event, confidence value and trap score is a fictional fixture.** No news provider, scoring model, account system, rule evaluation, or notification delivery is connected. Confidence is not a win-rate prediction; this prototype is not financial advice.
+
+## Run
+
+```bash
+npm ci
+npm run dev
+```
+
+Vite listens on `0.0.0.0:5173` and accepts the Arena live-preview host. `npm run build` creates production assets.
+
+## Silver glass design
+
+- An open, elongated dragon pose: a distinct head on the right, a continuous neck/torso, two shoulder legs, two hip legs, and a tapering tail ending on the left; **no closed ring or head/tail merge**
+- Optimized transparent artwork, rather than a studio-background rectangle, so atmospheric light and glass can show around its silhouette
+- A separated hero composition that keeps the artwork, title, and information from competing for the same space
+- **Syne** display typography, **Manrope** body typography, and Geist Mono for numerical data; all fonts are local and included in the offline export
+- Frosted panels, soft specular borders, neutral metallic glow, subtle texture/grid, an animated light field and energy paths
+- Quiet dragon floating, cursor parallax/tilt, hover zoom, and persistent tap/keyboard zoom
+- Pointer-following glass highlights, animated chart accents, and button sheen/press feedback
+- Slow idle edge reflections and breathing glass highlights across summary cards, news cards, context panels, landing-page features, calendar, alert rules, popovers and dialogs
+- A gently drifting bias arrow, sweeping meter highlights, an orbiting decorative confidence glint, and a trap-marker halo; all scores, segment proportions, marker positions and click targets stay fixed
+- Staggered utility-icon, status-dot, navigation and button idle effects; reduced motion disables every loop
+- Spacious news cards and score panels; explicit direction labels, including white bullish badges
+- Horizontal desktop navigation and a mobile drawer; the complete head-to-tail silhouette fits smaller screens
+
+The dragon is AI-generated **2D artwork with CSS movement**, not a rigged 3D/WebGL model. The active asset is `public/images/dragon-flow.webp`; its original and transparent PNG are preserved alongside it. Previous artwork is not used by the app.
+
+## Enter and exit animations
+
+The signal brief slides in, then **slides out with a fading blurred backdrop before it is unmounted**. All three dismissal paths — close button, clicking outside, and Escape — use the same presence lifecycle. Reopening cancels pending dismissal. Body scrolling stays locked throughout the exit, and focus is restored to the opening control.
+
+Dialogs, the mobile drawer, filters, notifications, market selector, and toasts also have exit transitions. `src/usePresence.js` retains dismissed UI for the matching CSS duration and removes it immediately when motion is reduced.
+
+Both the app's persistent **Reduce Motion** setting and the OS preference disable animation. Motion preferences never hide content or change fixture scores.
+
+## Included functional UI
+
+- Fixed NQ snapshot with selectable 1H/4H/1D fixture charts and a clearly labeled demo session
+- Market bias, confidence and trap-risk summaries
+- Search; bullish/bearish/neutral tabs; category/source/impact/risk filters; sorting
+- Story detail with rationale, evidence, reversal caution, and related tickers
+- Locally saved watchlist
+- Demo economic calendar with day selection, impact filtering and expandable explanations
+- Local alert-rule creation, threshold editing, pause/enable and delete controls; **no evaluation or delivery**
+- Compact-feed, motion and reset preferences
+- Slash or Ctrl/Cmd+K search; focus-trapped dialogs/drawer; Escape dismissal
+
+Home is the default. `#radar`, `#watchlist`, `#calendar` and `#alerts` support direct initial navigation. Browser storage is used where available; opaque/sandboxed viewers fall back to session state.
+
+## Files
+
+- `src/data.js` — all fictional records and chart fixtures
+- `src/App.jsx` — workspace components and UI state
+- `src/Home.jsx` — home and sculpture interaction
+- `src/usePresence.js` — exit lifecycle and OS motion preference
+- `src/styles.css` — shared spacious layout and responsive rules
+- `src/home.css` — cinematic hero and landing-page layout
+- `src/lumen.css` — glass, neutral light, typography and entry/exit motion
+- `src/idle.css` — silver palette and coordinated idle animations
+
+## Offline standalone preview
+
+```bash
+npm run export:preview
+```
+
+Creates `Pulse-preview.html` in the parent directory. Scripts, CSS, favicon, fonts and dragon image are embedded; no server or network connection is needed. Saved state persists only for the current session in file viewers that disallow browser storage.
+
+## UI checks
+
+```bash
+npx playwright install --with-deps chromium
+npm test
+```
+
+Twenty-five end-to-end checks cover existing search/filter/sort/watchlist/calendar/alert/preferences workflows, Home/radar navigation, artwork loading, fonts/glass, pointer and keyboard interaction, phone tap zoom, motion preferences, responsive overflow at 320–1440 px, all three signal-brief dismissal paths, retained exit transitions, scroll unlocking and rapid reopening, the neutral gray palette, running idle decorations with unchanged scores, and app/OS idle-motion suppression.
+
+## Future integrations
+
+Replace fixtures with normalized provider records, implement calibrated scoring on a backend, connect verified calendar data, and add authenticated accounts and alert delivery. Provider credentials must never be exposed in browser code.
+
+## Production deployment
+
+Production destination: **https://pulse-nq.netlify.app**. The website build is public; the original project remains in the private workspace, with no public GitHub repository. Only generated website files are uploaded.
+
+**For future changes requested in this chat:** edit the original React project, run the relevant UI checks, and run `npm run deploy:site`. That command rebuilds the self-contained website and publishes to the existing Netlify site ID; it does not create a replacement site or change the public URL.
+
+- `npm run build:site` builds the standalone production directory `site/`.
+- `npm run deploy:site` rebuilds and publishes the existing production website.
+- `netlify.toml` supplies route fallback, fresh-version caching, and basic response headers.
+- Non-secret site IDs, URLs, and deployment status are in `../pulse-deployment.json`.
+- Hosting credentials are stored outside the saved workspace in a temporary authentication home. Never commit or export access tokens. If the runtime/session loses authorization, ask the owner to authorize Netlify again, then deploy to the **same** site ID.
+
+Hosting does not change the UI-only scope: market records, news, scores, and calendar values remain fictional fixtures.

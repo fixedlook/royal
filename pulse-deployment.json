@@ -1,0 +1,19 @@
+{
+  "provider": "netlify",
+  "status": "live_verified",
+  "source_dir": "/home/user/nq-pulse",
+  "auth_home": "/tmp/pulse-netlify-home",
+  "cli": "/home/user/.local/pulse-deploy/node_modules/netlify-cli/bin/run.js",
+  "node": "/home/user/.local/pulse-deploy/node_modules/node/bin/node",
+  "site_id": "9342246b-151d-4175-bcc2-75667dfeeda9",
+  "site_name": "pulse-nq",
+  "site_url": "https://pulse-nq.netlify.app",
+  "admin_url": "https://app.netlify.com/projects/pulse-nq",
+  "account_slug": "lolupthere",
+  "last_deploy_id": "6aca86510f83c2bb3fe6c332",
+  "last_deploy_url": "https://6aca86510f83c2bb3fe6c332--pulse-nq.netlify.app",
+  "last_published_at": "2026-10-10T18:39:15.837Z",
+  "website_visibility": "public",
+  "source_visibility": "private_workspace",
+  "last_verified_at": "2026-10-10T18:43:23.560Z"
+}
