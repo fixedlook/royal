@@ -1,4 +1,4 @@
-/* PULSE / PEARL — space, clarity, and considered contrast. */
+/* ROYAL / PEARL — space, clarity, and considered contrast. */
 :root {
   font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-synthesis: none;
@@ -402,7 +402,7 @@ input:focus-visible, select:focus-visible { border-color: #7b7b7b !important; bo
 @keyframes drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
 .drawer-toolbar { display: flex; align-items: center; justify-content: space-between; min-height: 84px; padding: 0 35px; border-bottom: 1px solid #e1e1e1; }
 .drawer-toolbar > span { display: flex; align-items: center; gap: 12px; font-size: 10px; letter-spacing: 1.4px; color: #757575; }
-.small-pulse { display: flex; color: #757575; }
+.small-brand { display: flex; color: #757575; }
 .drawer-body { padding: 36px 35px 28px; flex: 1; overflow: auto; }
 .drawer-source { display: flex; gap: 9px; align-items: center; font-size: 11px; color: #757575; }
 .drawer-source .category-tag { margin-left: auto; }

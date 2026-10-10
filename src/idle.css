@@ -1,4 +1,4 @@
-/* PULSE / SILVER — a living interface, without moving the information. */
+/* ROYAL / SILVER — a living interface, without moving the information. */
 :root {
   --bg:#f5f5f5;
   --text:#303030;
@@ -130,7 +130,7 @@
 
 /* Navigation, action controls and utility icons feel alive too, with no
    movement of their hit area and no repeating numeric count-ups. */
-.brand-mark > svg, .small-pulse > svg { animation:brand-breath 7s ease-in-out infinite; }
+.brand-mark > svg, .small-brand > svg { animation:brand-breath 7s ease-in-out infinite; }
 @keyframes brand-breath { 0%,100% { opacity:.65; filter:drop-shadow(0 0 1px #aaa1); } 50% { opacity:1; filter:drop-shadow(0 0 5px #aaa6); } }
 .icon-button > svg, .feature-icon > svg, .instrument-icon > svg,
 .guide-icon > svg, .alert-rule-icon > svg, .alerts-notice-icon > svg,

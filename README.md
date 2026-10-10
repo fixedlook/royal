@@ -1,4 +1,4 @@
-# Pulse — NQ news intelligence UI
+# Royal — NQ news intelligence UI
 
 A responsive, front-end-only Nasdaq futures news workspace. The **Silver** revision combines pearl-white surfaces, silver/graphite accents, frosted glass, architectural typography, a flowing Chinese-dragon sculpture, and coordinated idle motion. The active UI is fully monochrome—no purple accents.
 
@@ -69,7 +69,7 @@ Home is the default. `#radar`, `#watchlist`, `#calendar` and `#alerts` support d
 npm run export:preview
 ```
 
-Creates `Pulse-preview.html` in the parent directory. Scripts, CSS, favicon, fonts and dragon image are embedded; no server or network connection is needed. Saved state persists only for the current session in file viewers that disallow browser storage.
+Creates `.artifacts/Royal-preview.html` inside the repository (ignored by Git). Scripts, CSS, favicon, fonts and dragon image are embedded; no server or network connection is needed. Saved state persists only for the current session in file viewers that disallow browser storage. The HTML snapshots and source ZIP uploaded at the repository root are historical exports, not build inputs.
 
 ## UI checks
 
@@ -78,7 +78,9 @@ npx playwright install --with-deps chromium
 npm test
 ```
 
-Twenty-five end-to-end checks cover existing search/filter/sort/watchlist/calendar/alert/preferences workflows, Home/radar navigation, artwork loading, fonts/glass, pointer and keyboard interaction, phone tap zoom, motion preferences, responsive overflow at 320–1440 px, all three signal-brief dismissal paths, retained exit transitions, scroll unlocking and rapid reopening, the neutral gray palette, running idle decorations with unchanged scores, and app/OS idle-motion suppression.
+Twenty-eight end-to-end checks cover existing search/filter/sort/watchlist/calendar/alert/preferences workflows, Home/radar navigation, artwork loading, fonts/glass, pointer and keyboard interaction, phone tap zoom, motion preferences, responsive overflow at 320–1440 px, all three signal-brief dismissal paths, retained exit transitions, scroll unlocking and rapid reopening, the neutral gray palette, running idle decorations with unchanged scores, app/OS idle-motion suppression, Royal branding across workspace views, and retention of existing locally saved preferences.
+
+The original `pulse.*` browser-storage keys are retained so rebranding does not reset preferences at the existing address. A domain rename uses a different browser origin; local watchlists and preferences do not automatically transfer to the new address.
 
 ## Future integrations
 
@@ -86,14 +88,35 @@ Replace fixtures with normalized provider records, implement calibrated scoring 
 
 ## Production deployment
 
-Production destination: **https://pulse-nq.netlify.app**. The website build is public; the original project remains in the private workspace, with no public GitHub repository. Only generated website files are uploaded.
+Verified production destination: **https://royal-nq.netlify.app**. The existing project was renamed from `pulse-nq` to `royal-nq`; its site ID is unchanged. The source is branded **Royal**, but the latest public-site check still showed Pulse, so the new branding deployment is not yet confirmed. Source code is kept in the private GitHub repository [`fixedlook/royal`](https://github.com/fixedlook/royal). Browser-delivered HTML/CSS/JavaScript is public, as with any client-side website.
 
-**For future changes requested in this chat:** edit the original React project, run the relevant UI checks, and run `npm run deploy:site`. That command rebuilds the self-contained website and publishes to the existing Netlify site ID; it does not create a replacement site or change the public URL.
+### Confirmed Netlify address rename
 
-- `npm run build:site` builds the standalone production directory `site/`.
-- `npm run deploy:site` rebuilds and publishes the existing production website.
+The owner renamed the **existing** project to `royal-nq`. The new public URL has been checked, and `site_name`, `site_url`, and `admin_url` in `royal-deployment.json` now reflect it. Keep site ID `9342246b-151d-4175-bcc2-75667dfeeda9`; do not create another project. Historical deployment IDs, URLs, and publishing timestamps are preserved rather than treating the hostname rename as a new deploy. The separate `last_live_check` records whether Royal branding was visible.
+
+### Automatic updates from GitHub (recommended)
+
+The existing Netlify project is linked to this repository: Netlify reported checks and a bot comment on [release PR #1](https://github.com/fixedlook/royal/pull/1). Its preview was blocked before compilation by **"Build failed: unrecognized Git contributor"** for GitHub account `fixedlook`. The owner's screenshot confirms the private-repository contributor allowance is the blocker, not the code or repository connection. If `fixedlook` is the owner's account, use **Manage Git contributors** in the [failed preview](https://app.netlify.com/projects/royal-nq/deploys/6aca93b0e0c1ac0008e596a0) to link that GitHub identity to the existing Netlify account, then retry. Keep the source private; do not change the plan or add paid seats without explicit owner authorization. Wait for successful checks before merging the release. Updates need **no manual file uploads or shared access tokens** once the build succeeds.
+
+Expected settings in the **existing** [royal-nq project](https://app.netlify.com/projects/royal-nq), for reference (the GitHub link is already confirmed):
+
+1. Keep the GitHub repository `fixedlook/royal` linked under **Project configuration → Build & deploy → Continuous deployment**. Do not create a replacement Netlify project or reconnect merely because a build failed.
+2. Keep the project's configured production branch. **`main`** is the usual choice; if you already selected **`arena/b7cce056-royal`** for this session, that also works.
+3. Leave the base directory empty. Use build command **`npm run build:site`** and publish directory **`site`**. Node 24 and the build settings are already defined in `netlify.toml`.
+
+For requested changes, edit the React source, run `npm test` and `npm run build:site`, then commit and push **only** `arena/b7cce056-royal`. When Netlify deploys `main`, open and merge a pull request from that session branch to `main`; do not switch to or push directly to `main`, and do not delete the session branch. When Netlify deploys the session branch, its pushes deploy directly. This avoids making the owner repeat setup merely because changes were on a working branch. Confirm the completed Netlify deployment before reporting that an update is live; a successful push or PR merge alone is not deployment verification.
+
+The production build also generates `/version.json` with the app name, build timestamp, and Netlify's `COMMIT_REF` (or `null` for a local build). This public, non-secret file helps confirm the exact Git commit served by the existing site.
+
+The repository configuration does not establish the Netlify/GitHub link by itself. The previous session's temporary Netlify login is not present in this checkout. Netlify CLI's browser-approval login stores authorization in the environment that initiated it; it is not automatically shared across agent environments. At the latest check, this runtime could not reach the Netlify API, which also prevents starting that login flow here. Git-connected Netlify builds do not require sharing Netlify credentials with this runtime.
+
+### Direct CLI publishing (authorized environments only)
+
+- `npm run build:site` creates the standalone production directory `site/`.
+- `npm run deploy:site` rebuilds and publishes to the existing site ID when Netlify authorization and network access are available. It does not create a site or change the URL.
+- Use a Netlify CLI login outside the repository or a securely supplied `NETLIFY_AUTH_TOKEN`. An isolated login home can be selected with `NETLIFY_AUTH_HOME`. Never paste credentials into chat or commit them.
 - `netlify.toml` supplies route fallback, fresh-version caching, and basic response headers.
-- Non-secret site IDs, URLs, and deployment status are in `../pulse-deployment.json`.
-- Hosting credentials are stored outside the saved workspace in a temporary authentication home. Never commit or export access tokens. If the runtime/session loses authorization, ask the owner to authorize Netlify again, then deploy to the **same** site ID.
+- Non-secret site IDs, URLs, and the **last known** deployment snapshot are in `royal-deployment.json` at the repository root. These historical timestamps do not prove a new deployment occurred.
+- Generated previews and production output are ignored by Git; builds use current source, not the uploaded HTML snapshots or source ZIP.
 
 Hosting does not change the UI-only scope: market records, news, scores, and calendar values remain fictional fixtures.
