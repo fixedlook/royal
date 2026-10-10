@@ -88,25 +88,27 @@ Replace fixtures with normalized provider records, implement calibrated scoring 
 
 ## Production deployment
 
-Last verified production destination: **https://pulse-nq.netlify.app**. The app is now branded **Royal**; the requested new address is **https://royal-nq.netlify.app**, pending the provider-side project rename. Source code is kept in the private GitHub repository [`fixedlook/royal`](https://github.com/fixedlook/royal). Browser-delivered HTML/CSS/JavaScript is public, as with any client-side website.
+Verified production destination: **https://royal-nq.netlify.app**. The existing project was renamed from `pulse-nq` to `royal-nq`; its site ID is unchanged. The source is branded **Royal**, but the latest public-site check still showed Pulse, so the new branding deployment is not yet confirmed. Source code is kept in the private GitHub repository [`fixedlook/royal`](https://github.com/fixedlook/royal). Browser-delivered HTML/CSS/JavaScript is public, as with any client-side website.
 
-### Requested Netlify address rename
+### Confirmed Netlify address rename
 
-Rename the **existing** `pulse-nq` project to `royal-nq` in Netlify, if that name is available. Do not create another project: keep site ID `9342246b-151d-4175-bcc2-75667dfeeda9` and its current GitHub connection. A source-code change or Git push cannot rename the Netlify-provided domain. Once the rename is confirmed, update `site_name`, `site_url`, and `admin_url` in `royal-deployment.json`; the requested fields are not proof that the new address is active.
+The owner renamed the **existing** project to `royal-nq`. The new public URL has been checked, and `site_name`, `site_url`, and `admin_url` in `royal-deployment.json` now reflect it. Keep site ID `9342246b-151d-4175-bcc2-75667dfeeda9`; do not create another project. Historical deployment IDs, URLs, and publishing timestamps are preserved rather than treating the hostname rename as a new deploy. The separate `last_live_check` records whether Royal branding was visible.
 
 ### Automatic updates from GitHub (recommended)
 
 The existing Netlify project can build directly from this repository. Once linked, future updates need **no manual file uploads or shared access tokens**.
 
-One-time owner setup in the **existing** [pulse-nq project](https://app.netlify.com/projects/pulse-nq):
+One-time owner setup in the **existing** [royal-nq project](https://app.netlify.com/projects/royal-nq):
 
 1. Open **Project configuration → Build & deploy → Continuous deployment**, then link the GitHub repository `fixedlook/royal`. Do not create a replacement Netlify project.
-2. Set the production branch to **`arena/b7cce056-royal`**, the branch used by this Arena session.
+2. Keep the project's configured production branch. **`main`** is the usual choice; if you already selected **`arena/b7cce056-royal`** for this session, that also works.
 3. Leave the base directory empty. Use build command **`npm run build:site`** and publish directory **`site`**. Node 24 and the build settings are already defined in `netlify.toml`.
 
-For requested changes, edit the React source, run `npm test` and `npm run build:site`, then commit and push **only** `arena/b7cce056-royal`. Netlify builds and publishes to the same production URL when that link and matching production branch are enabled. Confirm the completed Netlify deployment before reporting that an update is live; a successful push alone is not deployment verification.
+For requested changes, edit the React source, run `npm test` and `npm run build:site`, then commit and push **only** `arena/b7cce056-royal`. When Netlify deploys `main`, open and merge a pull request from that session branch to `main`; do not switch to or push directly to `main`, and do not delete the session branch. When Netlify deploys the session branch, its pushes deploy directly. This avoids making the owner repeat setup merely because changes were on a working branch. Confirm the completed Netlify deployment before reporting that an update is live; a successful push or PR merge alone is not deployment verification.
 
-The repository configuration does not establish the Netlify/GitHub link by itself. The previous session's temporary Netlify login is not present in this checkout.
+The production build also generates `/version.json` with the app name, build timestamp, and Netlify's `COMMIT_REF` (or `null` for a local build). This public, non-secret file helps confirm the exact Git commit served by the existing site.
+
+The repository configuration does not establish the Netlify/GitHub link by itself. The previous session's temporary Netlify login is not present in this checkout. Netlify CLI's browser-approval login stores authorization in the environment that initiated it; it is not automatically shared across agent environments. At the latest check, this runtime could not reach the Netlify API, which also prevents starting that login flow here. Git-connected Netlify builds do not require sharing Netlify credentials with this runtime.
 
 ### Direct CLI publishing (authorized environments only)
 

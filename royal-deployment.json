@@ -4,17 +4,23 @@
   "source_dir": ".",
   "source_repository": "https://github.com/fixedlook/royal",
   "site_id": "9342246b-151d-4175-bcc2-75667dfeeda9",
-  "site_name": "pulse-nq",
-  "site_url": "https://pulse-nq.netlify.app",
-  "admin_url": "https://app.netlify.com/projects/pulse-nq",
+  "site_name": "royal-nq",
+  "site_url": "https://royal-nq.netlify.app",
+  "admin_url": "https://app.netlify.com/projects/royal-nq",
   "account_slug": "lolupthere",
   "last_deploy_id": "6aca86510f83c2bb3fe6c332",
   "last_deploy_url": "https://6aca86510f83c2bb3fe6c332--pulse-nq.netlify.app",
   "last_published_at": "2026-10-10T18:39:15.837Z",
   "website_visibility": "public",
   "source_visibility": "private_github",
-  "last_verified_at": "2026-10-10T18:43:23.560Z",
+  "last_verified_at": "2026-10-10T19:23:28.902Z",
   "requested_site_name": "royal-nq",
   "requested_site_url": "https://royal-nq.netlify.app",
-  "site_rename_status": "pending_owner_action"
+  "site_rename_status": "verified",
+  "last_live_check": {
+    "url": "https://royal-nq.netlify.app",
+    "page_title": "Pulse \u2014 NQ News Intelligence",
+    "royal_branding_visible": false,
+    "checked_at": "2026-10-10T19:23:28.902Z"
+  }
 }
