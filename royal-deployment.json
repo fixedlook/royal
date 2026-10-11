@@ -39,6 +39,11 @@
     "deploy_previews": "PRs against the production branch only; the standing session-to-main PR may therefore stop receiving preview rebuilds — verify production at https://royal-nq.netlify.app/version.json instead",
     "notes": "Netlify builds production from the Arena session branch; each push deploys https://royal-nq.netlify.app directly. Pull requests from the session branch to main stay open and are never merged by agent sessions; the merge-to-main release workflow is retired. Deploy previews are served at https://deploy-preview-<PR number>--royal-nq.netlify.app."
   },
+  "session_branch_production_verified": {
+    "verified_at": "2026-10-11T12:05:00Z",
+    "commit": "7d7ff980a096f23e5bcfe93cd1c14c145b9f885f",
+    "evidence": "Push to arena/49c75fd3-royal triggered Netlify build 6acb7a51d2d2e700082719a0 without any merge; https://royal-nq.netlify.app/version.json then reported commit 7d7ff980 (built 2026-10-11T12:00:26Z). The earlier push 613c111 raced the owner's production-branch setting save and appeared only on the branch alias; the next push confirmed the full loop. The deploy-preview alias for the session-to-main PR no longer rebuilds under 'Deploy Previews: PRs against the production branch only' — production /version.json is the verification target."
+  },
   "pending_release": {
     "pull_request_number": 1,
     "pull_request_url": "https://github.com/fixedlook/royal/pull/1",
