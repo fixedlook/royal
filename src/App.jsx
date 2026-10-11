@@ -359,7 +359,12 @@ export default function App() {
       </main>}
       <footer className="main-footer">
         <div className="main-footer-row"><span><BrandMark size={15} />Built for perspective. Not prediction.</span><span>UI preview only · Not financial advice</span><button onClick={() => setModal('demo')}>About this preview<ArrowUpRight size={12} /></button></div>
-        <div className="main-footer-row credits-row"><span className="credit-made">Made by <strong>look</strong><span className="credit-handle">· looktrades on Discord</span></span><a className="discord-link" href="https://discord.gg/A2H6QmbFGu" target="_blank" rel="noopener noreferrer" aria-label="Join the Royal Discord community at discord.gg/A2H6QmbFGu"><DiscordMark size={13} /><span>discord.gg/A2H6QmbFGu</span><ArrowUpRight size={11} /></a><span className="credit-property">Property of <strong>Glory Corporation</strong> · © 2026</span></div>
+        <div className="footer-divider" aria-hidden="true" />
+        <div className="credits-grid">
+          <span className="credit-made"><span className="credit-title">Made by <strong>look</strong></span><span className="credit-handle mono">@looktrades · Discord</span></span>
+          <a className="discord-link" href="https://discord.gg/A2H6QmbFGu" target="_blank" rel="noopener noreferrer" aria-label="Join the Royal Discord server at discord.gg/A2H6QmbFGu"><DiscordMark size={14} /><span>discord.gg/A2H6QmbFGu</span><ArrowUpRight size={11} /></a>
+          <span className="credit-property">Property of <strong>Glory Corporation</strong><span className="credit-year mono">© 2026</span></span>
+        </div>
       </footer>
     </div>
     {visibleStory && <NewsDrawer story={visibleStory} saved={bookmarks.includes(visibleStory.id)} toggleSave={toggleSave} close={() => setSelectedStory(null)} createAlert={() => createAlert(visibleStory.sentiment)} modalOpen={Boolean(visibleModal)} exiting={storyLayer.exiting} />}
