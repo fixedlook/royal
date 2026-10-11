@@ -45,8 +45,8 @@ Both the app's persistent **Reduce Motion** setting and the OS preference disabl
 - Search; bullish/bearish/neutral tabs; category/source/impact/risk filters; sorting
 - Story detail with rationale, evidence, reversal caution, and related tickers
 - Locally saved watchlist
-- Demo economic calendar with day selection, impact filtering and expandable explanations
-- Local alert-rule creation, threshold editing, pause/enable and delete controls; **no evaluation or delivery**
+- Demo economic calendar with day selection, impact filtering and expandable explanations; per-day event counts, a focus-day summary strip with an impact legend, forecast-vs-previous trend chips, and an expanded view with forecast/previous/impact stat cards
+- Local alert-rule creation, threshold editing, pause/enable and delete controls; **no evaluation or delivery**. Rules read as instrument cards: saved/active counters, ACTIVE/PAUSED status pills, and direction/confidence/trap chips with mini threshold meters
 - Compact-feed, motion and reset preferences
 - Slash or Ctrl/Cmd+K search; focus-trapped dialogs/drawer; Escape dismissal
 
@@ -62,6 +62,10 @@ Home is the default. `#radar`, `#watchlist`, `#calendar` and `#alerts` support d
 - `src/home.css` — cinematic hero and landing-page layout
 - `src/lumen.css` — glass, neutral light, typography and entry/exit motion
 - `src/idle.css` — silver palette and coordinated idle animations
+
+## Credits
+
+Made by **look** — **looktrades** on Discord: [discord.gg/A2H6QmbFGu](https://discord.gg/A2H6QmbFGu). Property of **Glory Corporation** © 2026. The same credit line and Discord link render in the footer of every app view.
 
 ## Offline standalone preview
 
