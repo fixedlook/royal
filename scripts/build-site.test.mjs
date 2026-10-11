@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 const buildScript = fileURLToPath(new URL('./build-site.mjs', import.meta.url));
 const preview = '<!doctype html><title>Royal — NQ News Intelligence</title><main>Royal</main>';
+const discordCode = 'dh=54e6bd20aaac44c752933fadad7889185f41d8b0\n';
 
-function project(t, withPreview = true) {
+function project(t, { withPreview = true, withDiscord = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'royal-build-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, 'scripts'));
@@ -17,6 +18,10 @@ function project(t, withPreview = true) {
   if (withPreview) {
     fs.mkdirSync(path.join(root, '.artifacts'));
     fs.writeFileSync(path.join(root, '.artifacts', 'Royal-preview.html'), preview);
+  }
+  if (withDiscord) {
+    fs.mkdirSync(path.join(root, 'public', '.well-known'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'public', '.well-known', 'discord'), discordCode);
   }
   return root;
 }
@@ -45,6 +50,23 @@ test('production build copies Royal HTML and exposes the supplied Git revision',
   assert.deepEqual(Object.keys(version).sort(), ['app', 'built_at', 'commit']);
 });
 
+test('production build publishes the Discord verification file at /.well-known/discord', t => {
+  const root = project(t);
+  const result = build(root);
+  assert.equal(result.status, 0, result.stderr);
+  const published = path.join(root, 'site', '.well-known', 'discord');
+  assert.equal(fs.existsSync(published), true, 'site/.well-known/discord must be published');
+  assert.equal(fs.readFileSync(published, 'utf8'), discordCode);
+  assert.match(fs.readFileSync(published, 'utf8'), /^dh=/);
+});
+
+test('production build fails when the Discord verification file is missing', t => {
+  const root = project(t, { withDiscord: false });
+  const result = build(root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Missing Discord verification file/);
+});
+
 test('local builds do not claim a Netlify Git revision', t => {
   const root = project(t);
   const result = build(root);
@@ -55,7 +77,7 @@ test('local builds do not claim a Netlify Git revision', t => {
 });
 
 test('missing current preview fails instead of reusing a historical Pulse export', t => {
-  const root = project(t, false);
+  const root = project(t, { withPreview: false });
   fs.writeFileSync(path.join(root, 'Pulse-preview.html'), '<title>Pulse</title>');
   const result = build(root);
   assert.notEqual(result.status, 0);
