@@ -33,6 +33,10 @@
     "type": "arena_session_branch",
     "configured_by": "owner",
     "configured_on": "2026-10-11",
+    "owner_confirmed_on": "2026-10-11",
+    "confirmation_evidence": "Owner screenshot of Netlify 'Branches and deploy contexts': Production branch arena/49c75fd3-royal; Branch deploys 'Deploy only the production branch'; Deploy Previews 'Any pull request against your production branch / branch deploy branches'.",
+    "branch_deploys": "production branch only",
+    "deploy_previews": "PRs against the production branch only; the standing session-to-main PR may therefore stop receiving preview rebuilds — verify production at https://royal-nq.netlify.app/version.json instead",
     "notes": "Netlify builds production from the Arena session branch; each push deploys https://royal-nq.netlify.app directly. Pull requests from the session branch to main stay open and are never merged by agent sessions; the merge-to-main release workflow is retired. Deploy previews are served at https://deploy-preview-<PR number>--royal-nq.netlify.app."
   },
   "pending_release": {
