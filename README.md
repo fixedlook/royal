@@ -88,7 +88,9 @@ The original `pulse.*` browser-storage keys are retained so rebranding does not 
 
 ## Future integrations
 
-Replace fixtures with normalized provider records, implement calibrated scoring on a backend, connect verified calendar data, and add authenticated accounts and alert delivery. Provider credentials must never be exposed in browser code.
+**Already connected (2026-10-12):** the Intelligence feed shows real, auto-refreshing headlines via the live wire at `/.netlify/functions/news` (keyless official/wire lanes + optional Finnhub lane when the owner sets `FINNHUB_TOKEN` as a Netlify env var). Headlines render **without scores** on purpose — scoring waits for engine v1 per the plan. Provider credentials are never exposed in browser code.
+
+Remaining: replace the demo score fixtures with assessments from the scoring engine, connect verified calendar data with consensus, and add authenticated accounts and alert delivery.
 
 The approved scoring methodology — separate direction / confidence(evidence-index) / trap outputs, hard gates, the session-level **daily bias**, review amendments, and the provider-first data plan (news, calendar-with-consensus, NQ market data) — lives in [`docs/scoring-and-data-plan.md`](docs/scoring-and-data-plan.md). It governs any future scoring implementation. Provider verification runs locally via `npm run spike` — see [`docs/provider-spike-runbook.md`](docs/provider-spike-runbook.md); API keys stay in a local `.env` and never enter the repo or chat.
 

@@ -9,10 +9,12 @@ import {
 import { stories, calendarEvents, chartPaths } from './data.js';
 import Home from './Home.jsx';
 import { usePresence, useSystemReducedMotion } from './usePresence.js';
+import { useLiveNews } from './useLiveNews.js';
 
 const DEFAULT_BOOKMARKS = ['inflation', 'chips', 'options'];
 const riskLevel = (score) => score < 40 ? 'low' : score < 60 ? 'medium' : 'high';
 const pretty = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+const liveInitials = (name) => name.replace(/[^A-Za-z ]+/g, ' ').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 
 function useStoredState(key, initial) {
   const [value, setValue] = useState(() => {
@@ -194,7 +196,17 @@ function Overview({ openGuide, reduceMotion }) {
   </div>;
 }
 
+function LiveStoryCard({ story, saved, toggleSave, open, index, compact }) {
+  const ageLabel = story.age < 60 ? `${story.age}m ago` : story.age < 1440 ? `${Math.floor(story.age / 60)}h ago` : '1d+ ago';
+  return <article className={`story-card live-story ${compact ? 'compact' : ''}`} style={{ '--card-delay': `${Math.min(index, 5) * 45}ms` }} onClick={() => open(story)}>
+    <div className="story-top"><span className={`source-avatar live-avatar lane-${story.lane}`}>{liveInitials(story.source)}</span><span className="source-name">{story.source}</span><span className="meta-dot">·</span><time title={story.timeET ? `${story.timeET} ET` : undefined}>{ageLabel}</time><span className="category-tag">{story.lane}</span><div className="story-top-right"><span className="live-chip small"><i />LIVE</span><IconButton className={`save-button ${saved ? 'saved' : ''}`} label={saved ? 'Remove from watchlist' : 'Save to watchlist'} aria-pressed={saved} onClick={e => { e.stopPropagation(); toggleSave(story.id); }}><Bookmark size={15} fill={saved ? 'currentColor' : 'none'} strokeWidth={1.5} /></IconButton></div></div>
+    <button className="story-title" onClick={e => { e.stopPropagation(); open(story); }}>{story.title}<ArrowUpRight className="story-open-icon" size={16} /></button>
+    <div className="story-bottom"><span className="live-unscored"><Radio size={11} />Live wire</span><span className="live-unscored-note">Scores withheld until engine v1</span><span className="live-open-hint">Open source<ExternalLink size={11} /></span></div>
+  </article>;
+}
+
 function StoryCard({ story, saved, toggleSave, open, index, compact }) {
+  if (story.live) return <LiveStoryCard story={story} saved={saved} toggleSave={toggleSave} open={open} index={index} compact={compact} />;
   const RiskIcon = story.trap < 40 ? ShieldCheck : ShieldAlert;
   return <article className={`story-card ${story.sentiment}-story ${index === 0 && story.id === 'inflation' ? 'top-story' : ''} ${compact ? 'compact' : ''}`} style={{ '--card-delay': `${Math.min(index, 5) * 45}ms` }} onClick={() => open(story)}>
     <div className="story-top"><span className={`source-avatar source-${story.category.toLowerCase().replaceAll(' ', '-')}`}>{story.initials}</span><span className="source-name">{story.source}</span><span className="meta-dot">·</span><time>{story.age < 60 ? `${story.age}m ago` : '1h ago'}</time><span className="category-tag">{story.category}</span><div className="story-top-right">{story.id === 'inflation' && <span className="top-signal"><Sparkles size={10} />Top signal</span>}<IconButton className={`save-button ${saved ? 'saved' : ''}`} label={saved ? 'Remove from watchlist' : 'Save to watchlist'} aria-pressed={saved} onClick={e => { e.stopPropagation(); toggleSave(story.id); }}><Bookmark size={15} fill={saved ? 'currentColor' : 'none'} strokeWidth={1.5} /></IconButton></div></div>
@@ -219,6 +231,22 @@ function NewsFeed({ items, baseItems, sentiment, setSentiment, sort, setSort, fi
     {(activeFilterCount > 0 || search) && <div className="active-filters"><span>{search ? `Results for “${search}”` : 'Custom filters applied'}</span><button onClick={clearFilters}>Clear all<X size={11} /></button></div>}
     <div className="story-list">{items.map((s, i) => <StoryCard key={s.id} story={s} index={i} saved={bookmarks.includes(s.id)} toggleSave={toggleSave} open={openStory} compact={compact} />)}{items.length === 0 && <div className="empty-state"><span className="empty-icon">{isWatchlist && baseItems.length === 0 ? <Bookmark size={26} /> : <Search size={26} />}</span><h3>{isWatchlist && baseItems.length === 0 ? 'A little less noise. A lot more focus.' : 'No stories match just yet.'}</h3><p>{isWatchlist && baseItems.length === 0 ? 'Save a story from the news radar to keep it here.' : 'Try another keyword or loosen your filters.'}</p><button className="secondary-button" onClick={() => isWatchlist && baseItems.length === 0 ? navigate('radar') : clearFilters()}>{isWatchlist && baseItems.length === 0 ? 'Explore news radar' : 'Reset filters'}<ArrowRight size={14} /></button></div>}</div>
     <div className="feed-footer"><span><FlaskConical size={12} />Sample headlines. Illustrative scores.</span><span>All caught up<CheckCheck size={13} /></span></div>
+  </section>;
+}
+
+function LiveNewsFeed({ liveNews, search, bookmarks, toggleSave, openStory, compact, clearSearch }) {
+  const [laneFilter, setLaneFilter] = useState('all');
+  const okLanes = liveNews.lanes.filter(l => l.ok);
+  const laneCounts = useMemo(() => liveNews.items.reduce((acc, s) => ({ ...acc, [s.lane]: (acc[s.lane] || 0) + 1 }), {}), [liveNews.items]);
+  const laneNames = useMemo(() => ['all', ...new Set(liveNews.items.map(s => s.lane))], [liveNews.items]);
+  const query = search.toLowerCase().trim();
+  const items = liveNews.items.filter(s => (laneFilter === 'all' || s.lane === laneFilter) && (!query || `${s.title} ${s.source} ${s.lane}`.toLowerCase().includes(query)));
+  const updatedAgo = liveNews.lastPoll ? Math.max(0, Math.round((Date.now() - liveNews.lastPoll) / 1000)) : null;
+  return <section className="news-feed live-feed"><div className="section-heading"><div><h2>Intelligence feed <span className="live-chip"><i />LIVE</span></h2><span className="story-count">{items.length} headline{items.length === 1 ? '' : 's'}</span></div><span className="live-meta">{updatedAgo !== null ? `Updated ${updatedAgo < 5 ? 'just now' : `${updatedAgo}s ago`} · ` : ''}{okLanes.length}/{liveNews.lanes.length} sources online</span></div>
+    <div className="feed-controls"><div className="sentiment-tabs" role="group" aria-label="Filter by source lane">{laneNames.map(l => <button key={l} className={laneFilter === l ? 'active' : ''} aria-pressed={laneFilter === l} onClick={() => setLaneFilter(l)}>{l === 'all' ? 'All sources' : l}<span>{l === 'all' ? liveNews.items.length : laneCounts[l] ?? 0}</span></button>)}</div></div>
+    {search && <div className="active-filters"><span>{`Results for “${search}”`}</span><button onClick={clearSearch}>Clear all<X size={11} /></button></div>}
+    <div className="story-list">{items.map((s, i) => <LiveStoryCard key={s.id} story={s} index={i} saved={bookmarks.includes(s.id)} toggleSave={toggleSave} open={openStory} compact={compact} />)}{items.length === 0 && <div className="empty-state"><span className="empty-icon"><Search size={26} /></span><h3>No live headlines match.</h3><p>Try another keyword or switch the source lane.</p><button className="secondary-button" onClick={() => setLaneFilter('all')}>Show all sources<ArrowRight size={14} /></button></div>}</div>
+    <div className="feed-footer"><span><Radio size={12} />Real headlines from verified sources.</span><span>Scores arrive with engine v1<CheckCheck size={13} /></span></div>
   </section>;
 }
 
@@ -277,6 +305,12 @@ function NewsDrawer({ story, saved, toggleSave, close, createAlert, modalOpen, e
   return <div className={`drawer-overlay ${exiting ? 'is-exiting' : ''}`} data-state={exiting ? 'closing' : 'open'} onMouseDown={e => { if (e.target === e.currentTarget) close(); }}><section ref={ref} className="news-drawer" role="dialog" aria-modal={!modalOpen} aria-label="News signal detail"><div className="drawer-toolbar"><span><span className="small-brand"><BrandMark size={18} /></span>SIGNAL BRIEF</span><IconButton label="Close story detail" onClick={close}><X size={20} /></IconButton></div><div className="drawer-body"><div className="drawer-source"><span className={`source-avatar source-${story.category.toLowerCase().replaceAll(' ', '-')}`}>{story.initials}</span><span>{story.source}</span><span className="meta-dot">·</span><span>{story.time} ET</span><span className="category-tag">{story.category}</span></div><h2>{story.title}</h2><p className="drawer-summary">{story.summary}</p><div className="drawer-metrics"><div><span>DIRECTION</span><SignalBadge sentiment={story.sentiment} /></div><div><span>CONFIDENCE</span><strong className="mono">{story.confidence}<small>%</small></strong></div><div><span>TRAP RISK</span><strong className={`mono ${riskLevel(story.trap)}-text`}>{story.trap}<small>/100</small></strong></div></div><div className="drawer-section"><h3><Sparkles size={16} />Why it could move NQ</h3><p>{story.reason}</p><ul>{story.evidence.map(e => <li key={e}><span /><span>{e}</span></li>)}</ul></div><div className="drawer-caution"><h3><ShieldAlert size={16} />Watch for the trap</h3><p>{story.caution}</p></div><div className="drawer-section related-section"><h3>Related instruments</h3><div className="ticker-chips">{story.tickers.map(t => <span className="mono" key={t}>{t}</span>)}</div></div><div className="drawer-demo-note"><FlaskConical size={15} /><p>This is a fictional sample story with illustrative analysis and scores. No live source or scoring model is connected. Not financial advice.</p></div></div><div className="drawer-actions"><button className={`secondary-button ${saved ? 'is-saved' : ''}`} onClick={() => toggleSave(story.id)}><Bookmark size={15} fill={saved ? 'currentColor' : 'none'} />{saved ? 'Saved to watchlist' : 'Save to watchlist'}</button><button className="primary-button" onClick={createAlert}><Bell size={15} />Create rule</button></div></section></div>;
 }
 
+function LiveNewsDrawer({ story, saved, toggleSave, close, modalOpen, exiting = false }) {
+  const ref = useRef(null);
+  useDialogFocus(!modalOpen && !exiting, ref);
+  return <div className={`drawer-overlay ${exiting ? 'is-exiting' : ''}`} data-state={exiting ? 'closing' : 'open'} onMouseDown={e => { if (e.target === e.currentTarget) close(); }}><section ref={ref} className="news-drawer live-drawer" role="dialog" aria-modal={!modalOpen} aria-label="Live wire headline"><div className="drawer-toolbar"><span><span className="small-brand"><BrandMark size={18} /></span>LIVE WIRE</span><IconButton label="Close headline" onClick={close}><X size={20} /></IconButton></div><div className="drawer-body"><div className="drawer-source"><span className={`source-avatar live-avatar lane-${story.lane}`}>{liveInitials(story.source)}</span><span>{story.source}</span><span className="meta-dot">·</span><span>{story.timeET} ET</span><span className="category-tag">{story.lane}</span><span className="live-chip small"><i />LIVE</span></div><h2>{story.title}</h2><div className="drawer-section"><h3><Radio size={16} />From the live wire</h3><p>This headline arrived through the <b>{story.lane}</b> lane of the server-side news wire, which polls verified sources about once a minute. Read the original at the source before acting on it.</p></div><div className="drawer-demo-note"><FlaskConical size={15} /><p><b>Unscored, on purpose.</b> Direction, confidence, and trap risk stay withheld until scoring engine v1 ships (docs/scoring-and-data-plan.md). A single unconfirmed headline is a lead, not a signal — Royal never invents numbers. Not financial advice.</p></div></div><div className="drawer-actions"><button className={`secondary-button ${saved ? 'is-saved' : ''}`} onClick={() => toggleSave(story.id)}><Bookmark size={15} fill={saved ? 'currentColor' : 'none'} />{saved ? 'Saved to watchlist' : 'Save to watchlist'}</button><a className="primary-button live-link" href={story.url} target="_blank" rel="noreferrer noopener">Open original article<ExternalLink size={15} /></a></div></section></div>;
+}
+
 export default function App() {
   const [view, setView] = useState(() => { const initial = window.location.hash.slice(1); return ['home', 'radar', 'watchlist', 'calendar', 'alerts'].includes(initial) ? initial : 'home'; });
   const [search, setSearch] = useState('');
@@ -295,6 +329,7 @@ export default function App() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
+  const liveNews = useLiveNews();
   const searchRef = useRef(null);
   const mainRef = useRef(null);
   const systemReducedMotion = useSystemReducedMotion();
@@ -334,8 +369,21 @@ export default function App() {
   const clearFilters = () => { setSearch(''); setSentiment('all'); setFilters({ category: 'all', source: 'all', impact: 'all', highTrap: false }); };
   const createAlert = (direction = 'any') => { setAlertDirection(direction); setModal('alert'); };
   const saveAlert = a => { setAlerts(items => [...items, { ...a, id: `rule-${Date.now()}`, enabled: true }]); setModal(null); showToast('Alert rule saved to this preview. Live notifications aren’t connected yet.'); };
-  const refreshFeed = () => { if (refreshing) return; setRefreshing(true); setTimeout(() => { setRefreshing(false); showToast('You’re viewing the sample feed. Live news isn’t connected yet.'); }, 700); };
-  const baseItems = useMemo(() => stories.filter(s => view !== 'watchlist' || bookmarks.includes(s.id)), [view, bookmarks]);
+  const refreshFeed = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    if (liveNews.live) {
+      const next = await liveNews.refresh();
+      setRefreshing(false);
+      const data = next ?? liveNews;
+      const online = data.lanes.filter(l => l.ok).length;
+      showToast(next ? `Live wire refreshed — ${data.items.length} headlines · ${online}/${data.lanes.length} sources online.` : 'Live wire unreachable right now — showing the last copy.');
+    } else {
+      setTimeout(() => { setRefreshing(false); showToast('Live wire not reachable from this preview — showing the sample feed.'); }, 700);
+    }
+  };
+  const storyPool = useMemo(() => (liveNews.live ? stories.concat(liveNews.items) : stories), [liveNews.live, liveNews.items]);
+  const baseItems = useMemo(() => storyPool.filter(s => view !== 'watchlist' || bookmarks.includes(s.id)), [storyPool, view, bookmarks]);
   const filteredStories = useMemo(() => baseItems.filter(s => {
     const query = search.toLowerCase().trim();
     return (sentiment === 'all' || s.sentiment === sentiment) && (filters.category === 'all' || filters.category === s.category) && (filters.source === 'all' || filters.source === s.source) && (filters.impact === 'all' || filters.impact === s.impact) && (!filters.highTrap || s.trap >= 60) && (!query || `${s.title} ${s.summary} ${s.category} ${s.source} ${s.tickers.join(' ')}`.toLowerCase().includes(query));
@@ -353,7 +401,12 @@ export default function App() {
       {view === 'home' ? <main key="home" className="home-main" id="main-content"><Home navigate={navigate} reduceMotion={reduceMotion} openGuide={() => setModal('guide')} previewStories={[stories[0], stories[2]].map((story, index) => <StoryCard key={story.id} story={story} index={index} saved={bookmarks.includes(story.id)} toggleSave={toggleSave} open={setSelectedStory} compact={false} />)} /></main> : <main key={view} className="main-content" ref={mainRef} id="main-content">
         <div className="page-heading" key={view}><div><div className="page-eyebrow">NASDAQ FUTURES INTELLIGENCE</div><h1>{pageMeta[view][0]}</h1><p>{pageMeta[view][1]}</p></div><div className="page-actions"><SearchField search={search} setSearch={setSearch} searchRef={searchRef} />{view === 'radar' ? <button className="secondary-button refresh-button" onClick={refreshFeed} disabled={refreshing}><RefreshCw size={15} className={refreshing ? 'spinning' : ''} /><span>Refresh</span></button> : view === 'alerts' ? <button className="primary-button" onClick={() => createAlert()}><Plus size={15} />Create rule</button> : null}</div></div>
         {view === 'radar' && <><MarketSnapshot period={period} setPeriod={setPeriod} /><Overview openGuide={() => setModal('guide')} reduceMotion={reduceMotion} /></>}
-        {(view === 'radar' || view === 'watchlist') && <div className={`intelligence-layout ${view === 'watchlist' ? 'watchlist-layout' : ''}`}><NewsFeed items={filteredStories} baseItems={baseItems} sentiment={sentiment} setSentiment={setSentiment} sort={sort} setSort={setSort} filters={filters} setFilters={setFilters} bookmarks={bookmarks} toggleSave={toggleSave} openStory={setSelectedStory} compact={compact} search={search} clearFilters={clearFilters} isWatchlist={view === 'watchlist'} navigate={navigate} motionReduced={motionReduced} /><ContextRail navigate={navigate} openGuide={() => setModal('guide')} /></div>}
+        {(view === 'radar' || view === 'watchlist') && <div className={`intelligence-layout ${view === 'watchlist' ? 'watchlist-layout' : ''}`}>
+          {view === 'radar' && liveNews.live
+            ? <LiveNewsFeed liveNews={liveNews} search={search} bookmarks={bookmarks} toggleSave={toggleSave} openStory={setSelectedStory} compact={compact} clearSearch={() => setSearch('')} />
+            : <NewsFeed items={filteredStories} baseItems={baseItems} sentiment={sentiment} setSentiment={setSentiment} sort={sort} setSort={setSort} filters={filters} setFilters={setFilters} bookmarks={bookmarks} toggleSave={toggleSave} openStory={setSelectedStory} compact={compact} search={search} clearFilters={clearFilters} isWatchlist={view === 'watchlist'} navigate={navigate} motionReduced={motionReduced} />}
+          <ContextRail navigate={navigate} openGuide={() => setModal('guide')} />
+        </div>}
         {view === 'calendar' && <CalendarView search={search} setSearch={setSearch} showToast={showToast} />}
         {view === 'alerts' && <AlertsView alerts={alerts} setAlerts={setAlerts} openAlert={() => createAlert()} showToast={showToast} search={search} />}
       </main>}
@@ -367,7 +420,9 @@ export default function App() {
         </div>
       </footer>
     </div>
-    {visibleStory && <NewsDrawer story={visibleStory} saved={bookmarks.includes(visibleStory.id)} toggleSave={toggleSave} close={() => setSelectedStory(null)} createAlert={() => createAlert(visibleStory.sentiment)} modalOpen={Boolean(visibleModal)} exiting={storyLayer.exiting} />}
+    {visibleStory && (visibleStory.live
+      ? <LiveNewsDrawer story={visibleStory} saved={bookmarks.includes(visibleStory.id)} toggleSave={toggleSave} close={() => setSelectedStory(null)} modalOpen={Boolean(visibleModal)} exiting={storyLayer.exiting} />
+      : <NewsDrawer story={visibleStory} saved={bookmarks.includes(visibleStory.id)} toggleSave={toggleSave} close={() => setSelectedStory(null)} createAlert={() => createAlert(visibleStory.sentiment)} modalOpen={Boolean(visibleModal)} exiting={storyLayer.exiting} />)}
     {visibleModal === 'alert' && <Modal exiting={modalLayer.exiting} title="Create an alert rule" subtitle="Keep your focus on the setups that fit your edge." close={() => setModal(null)}><AlertForm initialDirection={alertDirection} save={saveAlert} close={() => setModal(null)} /></Modal>}
     {visibleModal === 'guide' && <Modal exiting={modalLayer.exiting} title="Read the signal. Keep the context." subtitle="A quick guide to your intelligence dashboard." close={() => setModal(null)} className="guide-modal"><GuideContent /><div className="modal-actions"><button className="primary-button" onClick={() => setModal(null)}>Got it<Check size={15} /></button></div></Modal>}
     {visibleModal === 'demo' && <Modal exiting={modalLayer.exiting} title="A preview, not a live terminal." subtitle="The interface is real. The market data is a sample." close={() => setModal(null)}><div className="demo-modal-content"><div className="demo-illustration"><span><Radio size={23} /></span><i /><span><Sparkles size={23} /></span><i /><span><BrandMark size={26} /></span></div><h3>The foundation for your NQ news edge.</h3><p>Every headline, quote, event, and score in this workspace is fictional demo data. There is no live feed or analysis running in the background.</p><div className="demo-checks"><span><Check size={14} />Search, filter, and explore stories</span><span><Check size={14} />Save a watchlist for this workspace</span><span><Check size={14} />Build local alert preferences</span></div><div className="form-note"><Zap size={16} /><span>Next step: connect verified news sources and implement the sentiment, confidence, and trap-risk logic.</span></div></div><div className="modal-actions"><button className="primary-button" onClick={() => setModal(null)}>Explore the preview<ArrowRight size={15} /></button></div></Modal>}

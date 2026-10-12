@@ -958,3 +958,20 @@ input:focus-visible, select:focus-visible { border-color: #7b7b7b !important; bo
 @media (max-width:620px) {
   .form-field input, .form-field select, .global-search input, .watchlist-search input { font-size: 16px; }
 }
+
+/* --- Live wire (real headlines; scores stay withheld until engine v1) --- */
+.live-chip { display: inline-flex; align-items: center; gap: 6px; color: #3f7a52; font-size: 9px; border: 1px solid #cfe3d6; background: #f2f8f4; border-radius: 999px; padding: 4px 9px; font-weight: 600; line-height: 1; letter-spacing: .8px; white-space: nowrap; vertical-align: 2px; }
+.live-chip i { width: 6px; height: 6px; border-radius: 50%; background: #3f7a52; animation: livePulse 2.1s ease-in-out infinite; }
+.live-chip.small { padding: 3px 7px; font-size: 8px; }
+.live-chip.small i { width: 5px; height: 5px; }
+@keyframes livePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.75); } }
+@media (prefers-reduced-motion: reduce) { .live-chip i { animation: none; } }
+.live-meta { color: #757575; font-size: 10px; font-family: 'Geist Mono', monospace; white-space: nowrap; }
+.story-card.live-story { border-left: 2px solid #cfe3d6; }
+.live-avatar { background: #f4f7f5; border-color: #d3ddd7; color: #3f7a52; }
+.live-unscored { display: inline-flex; align-items: center; gap: 5px; color: #3f7a52; font-size: 10px; font-family: 'Geist Mono', monospace; white-space: nowrap; }
+.live-unscored-note { color: #9a9a9a; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-open-hint { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: #757575; font-size: 10px; font-family: 'Geist Mono', monospace; }
+.live-link { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+.news-drawer.live-drawer .drawer-section b { font-weight: 600; }
+@media (max-width:720px) { .live-unscored-note { display: none; } }

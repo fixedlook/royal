@@ -241,8 +241,18 @@ accounts and are injected via environment variables.
 
 ## 5. What the UI already supports
 
-The existing bias / confidence / trap slots accept real assessments without
-redesign. New UI work is limited to state chips (withheld / stale / invalidated),
-assessment-time and expiry display, a daily-bias card in the radar overview, and
-state-aware empty cases. Fixtures stay in place until the engine passes its
+Phase 0 is shipped (2026-10-12): the Intelligence feed renders **real
+headlines** from the server-side live wire (`/.netlify/functions/news` →
+`netlify/functions/news.mjs`) — keyless lanes (StockTitan, Fed, BLS, ECB,
+SEC EDGAR, CNN Truth-Social archive ≤24 h) plus an env-gated Finnhub lane.
+Items are normalized (title/source/lane/url/timestamp), deduped, and
+rendered **without any scores**, explicitly labeled as unscored; fixtures
+remain the fallback when the wire is unreachable. Browser code never calls
+providers directly; keys only ever live in Netlify env vars.
+
+The remaining UI work mirrors the original assessment: the bias / confidence
+/ trap slots accept real assessments without redesign once engine v1 ships.
+New UI work is limited to state chips (withheld / stale / invalidated),
+assessment-time and expiry display, a daily-bias card in the radar overview,
+and state-aware empty cases. Fixtures stay in place until the engine passes its
 layer-A calculation tests.
