@@ -88,7 +88,7 @@ The original `pulse.*` browser-storage keys are retained so rebranding does not 
 
 ## Future integrations
 
-**Already connected (2026-10-12):** the Intelligence feed shows real, auto-refreshing headlines via the live wire at `/.netlify/functions/news` (keyless official/wire lanes + optional Finnhub lane when the owner sets `FINNHUB_TOKEN` as a Netlify env var). Headlines render **without scores** on purpose — scoring waits for engine v1 per the plan. Provider credentials are never exposed in browser code.
+**Already connected (2026-10-12):** the Intelligence feed shows real, auto-refreshing headlines via the server-side live wire (host-portable: `/api/news` on Cloudflare Pages, `/.netlify/functions/news` on Netlify; keyless official/wire lanes + optional Finnhub lane when the owner sets `FINNHUB_TOKEN` as a host env var). Headlines render **without scores** on purpose — scoring waits for engine v1 per the plan. Provider credentials are never exposed in browser code. Hosting: `docs/hosting-cloudflare.md` (Netlify deploys paused on credits 2026-10-12; migrating to Cloudflare Pages).
 
 Remaining: replace the demo score fixtures with assessments from the scoring engine, connect verified calendar data with consensus, and add authenticated accounts and alert delivery.
 
