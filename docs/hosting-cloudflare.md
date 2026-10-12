@@ -1,4 +1,4 @@
-# Hosting runbook — Cloudflare Pages (primary), Netlify (backup)
+# Hosting runbook — Cloudflare Workers (primary), Netlify (backup)
 
 **Why.** On 2026-10-12 Netlify free-tier operational credits ran out:
 published sites stay live, but **production deploys pause until the next
@@ -7,42 +7,57 @@ credit-hungry). Policy here is no paid upgrades, so the project is now
 **host-portable**: the same repo + same `npm run build:site` deploys to either
 host, and the browser auto-discovers whichever wire endpoint exists.
 
-**Verified free limits (docs read 2026-10-12):** Cloudflare Pages free =
-500 builds/month, 1 concurrent build, 20 min build timeout; **static assets
-free and unlimited**; Pages Functions (server-side wire) share the Workers
-free quota of **100,000 requests/day**, resetting midnight UTC. Our 20 s
-client poll ≈ 4,300 requests/day per open tab — comfortably inside.
+**Verified free limits (docs read 2026-10-12):** Cloudflare free = 500
+builds/month (Pages grid; Workers builds comparable), **static assets free and
+unlimited**, and server-side code shares the Workers free quota of
+**100,000 requests/day**, resetting midnight UTC. Our 20 s client poll ≈ 4,300
+requests/day per open tab — comfortably inside.
 
-## One-time connect (owner, ~5 min)
+## Project shape (created 2026-10-12): Git-connected **Worker** `royal`
 
-1. Cloudflare dashboard → **Workers & Pages** → **Create** → **Pages** →
-   **Connect to Git** → authorize GitHub → pick `fixedlook/royal`.
-2. Build settings:
-   - Framework preset: **Vite** (or None — set fields below explicitly)
-   - Build command: `npm run build:site`
-   - Build output directory: `site`
-   - Root directory: *(leave blank — repo root)*
-3. **Production branch: `arena/49c75fd3-royal`** — do NOT leave this on
-   `main`; production must follow the session branch.
-4. Environment variables (Pages → Settings → Environment variables):
-   - `NODE_VERSION` = `22` (build environment; Vite needs ≥ 20.19 / 22.12)
-   - `FINNHUB_TOKEN` = your Finnhub key, type **Secret**, scope **Production**
-     (+ Preview if desired). Server-side only; never pasted in chat or the repo.
-5. Deploy. Verify:
-   - `https://<project>.pages.dev/version.json` returns the pushed commit
-   - `https://<project>.pages.dev/api/news` returns JSON with `meta.lanes`
-   - `/.well-known/discord` still serves its text (protected in
-     `public/_redirects` above the SPA catch-all)
-   - News radar shows LIVE; lane tabs work.
-6. Claim the project slug `royal-nq` → you get `royal-nq.pages.dev`.
+The dashboard now steers "Workers & Pages → Create" into a Workers project —
+that's fine, we support it natively:
 
-## If the first Cloudflare build fails importing `../../lib/…`
+- Build: auto `npm clean-install` → **build command** `npm run build:site`
+  (produces `site/`) → **deploy command** `npx wrangler deploy`.
+- **`wrangler.jsonc` is committed in the repo and controls the deploy** —
+  static assets from `site/` with built-in SPA fallback
+  (`not_found_handling`), and `/api/*` routed to the Worker first
+  (`run_worker_first`). The auto-scaffold that crashed on 2026-10-12
+  ("Cannot modify Vite config") only runs when no config exists; ours exists.
+- `worker/index.js` routes `GET /api/news` to the portable wire core
+  (`lib/news-wire-core.mjs`) and passes everything else to the assets binding.
 
-Pages Functions are esbuild-bundled and relative imports outside the
-`functions/` directory should resolve — but if the deploy log shows a resolve
-error, copy `lib/news-wire-core.mjs` to `functions/_shared/news-wire-core.mjs`
-and change the adapter import accordingly. Agent: record the outcome in
-AGENTS.md so the knowledge persists.
+### Remaining dashboard settings (owner)
+
+- **Production branch: `arena/49c75fd3-royal`** (Workers & Pages → royal →
+  Settings → Build → Branch control). Do NOT leave production on `main`.
+- Environment variables (royal → Settings → **Environment variables**):
+  - `FINNHUB_TOKEN` = your Finnhub key, type **Secret**, scope **Production**.
+    Server-side only; never pasted in chat or the repo.
+  - `NODE_VERSION` isn't required (their builder detected nodejs@24 ✓).
+- After each deploy, verify:
+  - `https://royal.<subdomain>.workers.dev/version.json` shows the pushed commit
+    (build reads `CF_PAGES_COMMIT_SHA`/`COMMIT_REF` with git fallback)
+  - `.../api/news` returns JSON with `meta.lanes`
+  - `/.well-known/discord` still serves its text (real assets beat the SPA
+    fallback)
+  - News radar shows LIVE; lane tabs work.
+
+## If a deploy fails on the `../../lib` import
+
+Wrangler esbuild-bundles `worker/index.js`; relative imports outside the
+directory should resolve. If the deploy log shows a resolve error, copy
+`lib/news-wire-core.mjs` next to the worker (e.g. `worker/lib/`) and fix the
+import. Agent: record the outcome in AGENTS.md so the knowledge persists.
+
+## Alternative: Cloudflare **Pages** project (also fully supported)
+
+The Pages-style adapter remains in the repo at `functions/api/news.js`. If you
+ever create a Pages project instead (Pages → Connect to Git, framework Vite,
+build `npm run build:site`, output `site`, production branch
+`arena/49c75fd3-royal`, env `NODE_VERSION=22` + `FINNHUB_TOKEN` secret), it
+works with zero further changes.
 
 ## Netlify remains a working backup
 
