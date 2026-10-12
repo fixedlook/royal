@@ -3,8 +3,8 @@
 // Normalizes to { items: [{id,title,url,source,lane,ts}], meta: {generated_at, lanes} }.
 // Self-contained on purpose: functions must bundle without repo imports.
 
-const TTL_MS = 45_000;
-const UA = "royal-live-wire/0.2 (contact: owner)";
+const TTL_MS = 30_000;
+const UA = "royal-live-wire/0.3 (contact: owner)";
 
 const LANES = [
   { lane: "wire", name: "StockTitan", kind: "rss", url: "https://www.stocktitan.net/rss/", limit: 40 },

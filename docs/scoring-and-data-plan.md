@@ -119,10 +119,23 @@ The gate-critical class, and the honest weak spot. **Trading Economics** (whose
 guest key was verified discontinued July 2026) is now paid-only, and free
 consensus history is effectively unavailable. Verified free options:
 
-- **FXMacroData free** — official USD macro releases, 100 requests/day, no key,
-  second-precision timestamps, **but 15-minute delayed on free**: fine for
-  calendar display and backtest prototypes, insufficient for real-time gates;
-  its paid tier (~$50/mo) is the likeliest eventual pick.
+- **FXMacroData free — LIVE-VERIFIED 2026-10-12 (agent, keyless calls):**
+  - `/v1/calendar/usd` — 416 official scheduled releases, second-precision UTC
+    + local datetimes, stable event IDs, importance tiers (market_tier 1–3),
+    source attribution; `data_quality` reports `is_official: true` and
+    `point_in_time_safe: true`. Qualifies to power the real calendar UI and
+    the daily-bias expiry logic.
+  - `/v1/announcements/usd/{indicator}` — official actuals with prior values,
+    revision snapshots (`revisions= latest|first|final|all`), nanosecond
+    capture metadata. Anonymous window: last 90 days; true to the docs,
+    **releases are withheld for 15 minutes** on the anonymous tier
+    (`freemium_delay.delay_minutes: 15`, confirmed in the response itself).
+  - **No survey consensus / forecast field** — only actuals and priors (a
+    `/v1/predictions/*` endpoint exists but is their model, unverified; do not
+    treat as consensus). The expectation-comparison gate therefore still
+    reports "expectation comparison unavailable" until a paid calendar is
+    chosen (~$50/mo FXMacroData Individual brings real-time releases; Trading
+    Economics restored is the consensus-history candidate).
 - **Finnhub earnings calendar** — 1-month window with estimates (earnings only).
 - **ALFRED (St. Louis Fed)** — free point-in-time vintage actuals with revision
   history; no consensus. The gold standard for honest backtesting of actuals.

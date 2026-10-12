@@ -98,6 +98,6 @@ test("finnhub lane merges only when env is set; in-memory cache serves repeats",
     const { stdout } = await execFileP(process.execPath, [driver], { env: { PATH: process.env.PATH, NEWS_WIRE_BASE_URL: base }, timeout: 30_000 });
     const caches = JSON.parse(stdout);
     assert.equal(caches.a, "miss");
-    assert.equal(caches.b, "hit", "45s in-memory cache serves repeat polls");
+    assert.equal(caches.b, "hit", "30s in-memory cache serves repeat polls");
   } finally { app.close(); finnhubApp.close(); }
 });

@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 // Polls the server-side live wire (Netlify function). On any failure
 // (dev server without functions, offline, bad payload) the app silently
 // stays on the labeled demo fixtures.
-const POLL_MS = 60_000;
+const POLL_MS = 20_000;
 const WIRE_URL = '/.netlify/functions/news';
 
 const ET = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false });
