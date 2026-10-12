@@ -59,7 +59,9 @@ const marketauxApp = http.createServer((req, res) => {
 const rssApp = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
   if (u.pathname.endsWith(".json")) {
-    return json(res, { last_updated: new Date().toISOString(), posts: [{ id: "1", created_at: new Date(Date.now() - 5 * 60000).toISOString(), content: "post" }] });
+    // real CNN shape: root is an ARRAY of posts; mark the file as freshly refreshed
+    res.writeHead(200, { "content-type": "application/json", "last-modified": new Date(Date.now() - 3 * 60_000).toUTCString() });
+    return res.end(JSON.stringify([{ id: "1", created_at: new Date(Date.now() - 5 * 60000).toISOString(), content: "post", media: [], url: "https://ex.co/1" }]));
   }
   res.writeHead(200, { "content-type": "application/rss+xml" });
   res.end(`<rss><channel><item><title>Fixture headline</title><link>https://fed.co/1</link><pubDate>Mon, 12 Oct 2026 14:00:00 +0000</pubDate></item></channel></rss>`);

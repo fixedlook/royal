@@ -175,6 +175,30 @@ Build order for this class: free spine (A + B + CNN archive) first; paid X/Truth
 reads only after a spike proves they add unique speed over the spine — a
 decision gate, not a prerequisite.
 
+### Spike results — run 1 (2026-10-12, owner's free keys)
+
+Verified facts now baked into gate assumptions:
+
+- **Finnhub general news:** 100 items/call, second-precision timestamps, unique
+  ids, per-item source (Reuters/CNBC/Bloomberg mixed), 60/min headroom. Batch
+  span stretches across weekends — so the latency metric is *newest-item age*,
+  never batch depth.
+- **Finnhub company news (AAPL, 90-day ask):** 243 items but a 5-day tail in
+  run 1 — either per-call caps (paginate by day) or recent-only free depth;
+  decided by the archive probe in spike run 2 before backfill plans are frozen.
+- **Finnhub earnings calendar:** free, ~1 month window, 1500 rows with
+  consensus eps/revenue estimates on most rows → class B earnings coverage.
+- **Finnhub macro calendar:** confirmed locked on free (as designed — class B).
+- **Marketaux:** all required fields present (entities with sentiment within
+  [-1,1], second-precision timestamps, source+url, budget meta); burst headroom
+  observed 29/30.
+- **RSS layer:** Fed press (20 items), BLS, ECB, SEC EDGAR 8-K (40 items) and
+  StockTitan (100 items) all reachable with parseable titles/links/timestamps.
+- **CNN Truth Social archive:** root-array JSON `{id, created_at, content,
+  url, media, engagement counts}` — ingested as the social baseline/backfill;
+  content can be empty on media posts; freshness is judged by HTTP
+  `Last-Modified`, since newest *post* age stretches during quiet hours.
+
 **Licensing:** displaying headlines inside the UI is redistribution; display
 rights must be confirmed in writing before any public launch. API keys never
 enter the repository, commits, or chat; they live in the owner's provider

@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import {
   check, summarize,
   validateFinnhubNews, validateFinnhubCompanyNews, validateFinnhubEarnings,
+  validateFinnhubArchiveProbe,
   validateMarketauxNews, validateMarketauxEntitySearch,
   validateRss, validateCnnArchive,
 } from "./lib.mjs";
@@ -73,6 +74,12 @@ async function spikeFinnhub(report) {
   recordHttpStatus(report, "company news", cn);
   if (cn.json) report.push(...validateFinnhubCompanyNews(cn.json));
 
+  // Decisive depth probe: a window ~1 year old. If this returns items, the 5-day
+  // tail above is a per-call cap (paginate by day); if empty, free is recent-only.
+  const probe = await get(`${base}/api/v1/company-news?symbol=AAPL&from=2025-10-01&to=2025-10-08`, { headers: h });
+  recordHttpStatus(report, "archive probe", probe);
+  if (probe.json) report.push(...validateFinnhubArchiveProbe(probe.json));
+
   const ecTo = new Date(Date.now() + 30 * 864e5);
   const ec = await get(`${base}/api/v1/calendar/earnings?from=${fmtDate(new Date())}&to=${fmtDate(ecTo)}`, { headers: h });
   recordHttpStatus(report, "earnings calendar", ec);
@@ -126,7 +133,10 @@ async function spikeRss(report) {
     const r = await get(url, { asJson: kind === "json" });
     report.push(check(`${name}: reachable (HTTP 200)`, r.status === 200, `status ${r.status}`));
     if (r.status !== 200) continue;
-    if (kind === "json") report.push(...validateCnnArchive(r.json ?? tryJson(r.body)));
+    if (kind === "json") {
+      const lastMod = Date.parse(r.headers.get("last-modified") ?? "");
+      report.push(...validateCnnArchive(r.json ?? tryJson(r.body), Number.isNaN(lastMod) ? null : lastMod));
+    }
     else report.push(...validateRss(r.body, name));
   }
   return report;

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  validateFinnhubNews, validateFinnhubCompanyNews, validateFinnhubEarnings,
+  validateFinnhubNews, validateFinnhubCompanyNews, validateFinnhubEarnings, validateFinnhubArchiveProbe,
   validateMarketauxNews, validateMarketauxEntitySearch,
   validateRss, parseRssItems, validateCnnArchive,
 } from "./lib.mjs";
@@ -17,6 +17,13 @@ const allOk = (checks) => checks.every((c) => c.ok);
 
 test("finnhub news validator passes on healthy payload", () => {
   assert.ok(allOk(validateFinnhubNews(goodFinnhubNews, now)));
+});
+
+test("finnhub news: a long weekend tail is fine; a stale newest item is not", () => {
+  const weekend = [...goodFinnhubNews, { id: 4, datetime: now - 91 * 3600, headline: "old", source: "AP", url: "https://x.co/4", summary: "s", category: "general" }];
+  assert.ok(allOk(validateFinnhubNews(weekend, now)), "fresh head + old tail should pass (span is informational)");
+  const stale = goodFinnhubNews.map((i) => ({ ...i, datetime: now - 3 * 3600 }));
+  assert.ok(!allOk(validateFinnhubNews(stale, now)), "newest item 3h old should fail the latency check");
 });
 
 test("finnhub news validator flags missing source and duplicate ids", () => {
@@ -88,10 +95,26 @@ test("rss parser handles rss + atom, validator enforces timestamps", () => {
   assert.ok(allOk(validateRss(atom, "atom")));
 });
 
-test("cnn truth-social archive validator", () => {
-  const fresh = { last_updated: "x", posts: [{ id: "1", created_at: new Date(Date.now() - 5 * 60000).toISOString(), content: "big news" }] };
-  assert.ok(allOk(validateCnnArchive(fresh)));
-  const stale = { posts: [{ id: "1", created_at: new Date(Date.now() - 6 * 3600_000).toISOString(), content: "old" }] };
-  assert.ok(!allOk(validateCnnArchive(stale)));
-  assert.ok(!allOk(validateCnnArchive({ error: "nope" })));
+test("finnhub archive probe: items prove depth, empty proves recent-only", () => {
+  assert.ok(allOk(validateFinnhubArchiveProbe([{ id: 1 }])));
+  assert.ok(!allOk(validateFinnhubArchiveProbe([])));
+});
+
+test("cnn truth-social archive validator (real shape: root array)", () => {
+  const t = Date.now();
+  const rootArray = [
+    { id: "1", created_at: new Date(t - 4 * 3600_000).toISOString(), content: "quiet night" },
+    { id: "2", created_at: new Date(t - 6 * 3600_000).toISOString(), content: "post" },
+  ];
+  const freshFile = t - 3 * 60_000;
+  // quiet-hours posts + freshly refreshed file => pass
+  assert.ok(allOk(validateCnnArchive(rootArray, freshFile, t)));
+  // freshly refreshed file but posts 4h old is STILL a pass (age is informational)
+  const checks = validateCnnArchive(rootArray, freshFile, t);
+  assert.equal(checks.find((c) => c.name.includes("newest post age")).ok, true);
+  // stale file => cadence check fails
+  assert.ok(!allOk(validateCnnArchive(rootArray, t - 2 * 3600_000, t)));
+  // object shape still tolerated
+  assert.ok(allOk(validateCnnArchive({ posts: rootArray }, freshFile, t)));
+  assert.ok(!allOk(validateCnnArchive({ error: "nope" }, freshFile, t)));
 });

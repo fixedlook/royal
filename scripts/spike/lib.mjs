@@ -40,10 +40,16 @@ export function validateFinnhubNews(items, now = Math.floor(Date.now() / 1000)) 
   ));
   const ages = items.map((i) => now - i.datetime).filter((a) => a >= 0);
   const maxAge = ages.length ? Math.max(...ages) : null;
+  const minAge = ages.length ? Math.min(...ages) : null;
   out.push(check(
-    "news: freshness (oldest item under 48h)",
-    maxAge !== null && maxAge < 48 * 3600,
-    maxAge === null ? "no parseable ages" : `oldest is ${(maxAge / 3600).toFixed(1)}h`,
+    "news: newest item under 120 min old (live latency)",
+    minAge !== null && minAge < 120 * 60,
+    minAge === null ? "no parseable ages" : `newest is ${(minAge / 60).toFixed(0)}m old`,
+  ));
+  out.push(check(
+    "news: batch span (informational; weekends span days)",
+    true,
+    maxAge === null ? "n/a" : `${items.length} items across ${(maxAge / 3600).toFixed(1)}h`,
   ));
   return out;
 }
@@ -155,24 +161,45 @@ export function validateRss(xml, feedName = "feed") {
   return out;
 }
 
-export function validateCnnArchive(json) {
+export function validateFinnhubArchiveProbe(items) {
   const out = [];
+  out.push(check(
+    "company-news: free archive probe (a window ~1 year old returns data)",
+    Array.isArray(items) && items.length > 0,
+    Array.isArray(items)
+      ? `${items.length} items in old window — ${items.length > 0 ? "deep archive confirmed; the 5-day tail earlier means per-call caps, so paginate day-by-day for backfill" : "empty: free tier is recent-only; plan must source backfill elsewhere"}`
+      : "no response array",
+  ));
+  return out;
+}
+
+export function validateCnnArchive(json, lastModifiedMs = null, nowMs = Date.now()) {
+  const out = [];
+  // Ground truth (verified 2026-10-12): root is an ARRAY of posts. Stay tolerant
+  // in case it ever switches back to an object containing a posts array.
   let posts = null;
-  if (json && typeof json === "object") {
+  if (Array.isArray(json)) posts = json;
+  else if (json && typeof json === "object") {
     for (const v of Object.values(json)) {
-      if (Array.isArray(v) && v.length > 0 && v[0] && (v[0].created_at != null || v[0].content != null)) {
-        posts = v;
-        break;
-      }
+      if (Array.isArray(v) && v.length > 0 && v[0] && v[0].created_at != null) { posts = v; break; }
     }
   }
-  out.push(check("cnn-truth-archive: JSON parses and contains posts", Array.isArray(posts), posts ? `${posts.length} posts` : "no post array found"));
-  if (!posts) return out;
-  const latest = posts.map((p) => Date.parse(p.created_at)).filter((t) => !Number.isNaN(t)).sort((a, b) => b - a)[0];
   out.push(check(
-    "cnn-truth-archive: latest post age under 30 min (refresh cadence live)",
-    Number.isFinite(latest) && Date.now() - latest < 30 * 60_000,
-    Number.isFinite(latest) ? `latest is ${((Date.now() - latest) / 60000).toFixed(1)} min old` : "no timestamps",
+    "cnn-truth-archive: JSON parses and contains posts",
+    Array.isArray(posts) && posts.length > 0 && posts.every((p) => p.id != null && !Number.isNaN(Date.parse(p.created_at))),
+    posts ? `${posts.length} posts, root ${Array.isArray(json) ? "array" : "object"}` : "no post array found",
+  ));
+  if (!posts) return out;
+  const latest = Math.max(...posts.map((p) => Date.parse(p.created_at)).filter((t) => !Number.isNaN(t)));
+  out.push(check(
+    "cnn-truth-archive: newest post age (informational; quiet hours are normal)",
+    true,
+    Number.isFinite(latest) ? `newest post is ${((nowMs - latest) / 3_600_000).toFixed(1)}h old` : "no timestamps",
+  ));
+  out.push(check(
+    "cnn-truth-archive: file still being refreshed (HTTP Last-Modified ≤ 15 min)",
+    lastModifiedMs !== null && nowMs - lastModifiedMs <= 15 * 60_000,
+    lastModifiedMs === null ? "no Last-Modified header" : `refreshed ${((nowMs - lastModifiedMs) / 60_000).toFixed(1)} min ago`,
   ));
   return out;
 }

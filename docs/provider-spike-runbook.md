@@ -37,14 +37,19 @@ to the agent. Do NOT paste `.env`, screenshots of the keys, or raw responses.
 ## What each suite proves
 
 - **finnhub** — second-precision timestamps, source identity, unique ids,
-  source diversity, freshness, 90-day company-news archive depth, earnings
+  source diversity, newest-item latency (batch *span* is informational —
+  weekends legitimately span days), company-news window behavior plus a
+  **1-year-old archive probe** that decides between "per-call caps → paginate
+  by day" and "free tier is recent-only → backfill sourced elsewhere", earnings
   calendar with consensus estimates, and that the macro calendar is locked on
   the free tier (expected; class B sources cover macro).
 - **marketaux** — entity/symbol tagging, sentiment range sanity (extraction
   hints only, never scores), second-precision timestamps, budget meta fields.
 - **rss** — Fed / BLS / ECB / SEC EDGAR / StockTitan feeds reachability and
-  parseable titles/links/timestamps, plus the CNN Truth Social archive JSON
-  (posts present, latest post < 30 min old).
+  parseable titles/links/timestamps, plus the CNN Truth Social archive:
+  root-array JSON of posts, freshness judged by the file's HTTP
+  `Last-Modified` (the newest *post* can legitimately be hours old during
+  quiet hours).
 
 A ✗ is information, not failure: paste the report and the plan gets updated
 with what the free tier actually delivers before any gate fields are frozen.
