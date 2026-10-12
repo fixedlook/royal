@@ -183,7 +183,8 @@ accounts and are injected via environment variables.
 ## 4. Revised build order
 
 1. Provider spikes with evaluation keys, against the checklists in section 3 —
-   owner picks the shortlist.
+   owner runs `npm run spike` per `docs/provider-spike-runbook.md` (keys stay
+   local in `.env`; only the secret-free report comes back to the agent).
 2. Engine interfaces + event-type registry scaffold (fields marked provisional
    per provider).
 3. Scoring engine v1 (flag-count logic) + immutable assessment store +

@@ -90,7 +90,7 @@ The original `pulse.*` browser-storage keys are retained so rebranding does not 
 
 Replace fixtures with normalized provider records, implement calibrated scoring on a backend, connect verified calendar data, and add authenticated accounts and alert delivery. Provider credentials must never be exposed in browser code.
 
-The approved scoring methodology — separate direction / confidence(evidence-index) / trap outputs, hard gates, the session-level **daily bias**, review amendments, and the provider-first data plan (news, calendar-with-consensus, NQ market data) — lives in [`docs/scoring-and-data-plan.md`](docs/scoring-and-data-plan.md). It governs any future scoring implementation.
+The approved scoring methodology — separate direction / confidence(evidence-index) / trap outputs, hard gates, the session-level **daily bias**, review amendments, and the provider-first data plan (news, calendar-with-consensus, NQ market data) — lives in [`docs/scoring-and-data-plan.md`](docs/scoring-and-data-plan.md). It governs any future scoring implementation. Provider verification runs locally via `npm run spike` — see [`docs/provider-spike-runbook.md`](docs/provider-spike-runbook.md); API keys stay in a local `.env` and never enter the repo or chat.
 
 ## Production deployment
 
