@@ -7,6 +7,12 @@
 [build.environment]
   NODE_VERSION = "24"
 
+# Server-side functions (live news wire). Explicit so detection never
+# depends on project settings; bundles with esbuild for the ESM v2 API.
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
 # 1. Discord Verification Redirect (Must be first!)
 [[redirects]]
   from = "/.well-known/*"
