@@ -2,11 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   validateFinnhubNews, validateFinnhubCompanyNews, validateFinnhubEarnings, validateFinnhubArchiveProbe,
+  validateFinnhubLaneScan,
   validateMarketauxNews, validateMarketauxEntitySearch,
   validateRss, parseRssItems, validateCnnArchive,
 } from "./lib.mjs";
 
 const now = Math.floor(Date.now() / 1000);
+const noHardFails = (checks) => checks.every((c) => c.ok || c.warn);
 
 const goodFinnhubNews = [
   { id: 1, category: "general", datetime: now - 60, headline: "A x", source: "Reuters", summary: "s", url: "https://ex.co/1" },
@@ -19,11 +21,28 @@ test("finnhub news validator passes on healthy payload", () => {
   assert.ok(allOk(validateFinnhubNews(goodFinnhubNews, now)));
 });
 
-test("finnhub news: a long weekend tail is fine; a stale newest item is not", () => {
+test("finnhub news: a long weekend tail is fine; a stale head is advisory-only", () => {
   const weekend = [...goodFinnhubNews, { id: 4, datetime: now - 91 * 3600, headline: "old", source: "AP", url: "https://x.co/4", summary: "s", category: "general" }];
   assert.ok(allOk(validateFinnhubNews(weekend, now)), "fresh head + old tail should pass (span is informational)");
   const stale = goodFinnhubNews.map((i) => ({ ...i, datetime: now - 3 * 3600 }));
-  assert.ok(!allOk(validateFinnhubNews(stale, now)), "newest item 3h old should fail the latency check");
+  const staleChecks = validateFinnhubNews(stale, now);
+  assert.ok(noHardFails(staleChecks), "stale head is a warning, not a failure");
+  assert.ok(staleChecks.some((c) => c.warn), "warning recorded for the thin lane");
+});
+
+test("finnhub lane scan: fresh lanes pass; all-stale lanes warn (not fail)", () => {
+  const mixed = [
+    { name: "forex", items: [{ datetime: now - 600 }] },
+    { name: "general", items: [{ datetime: now - 5 * 3600 }] },
+  ];
+  assert.ok(allOk(validateFinnhubLaneScan(mixed, now)));
+  const allStale = [
+    { name: "forex", items: [{ datetime: now - 5 * 3600 }] },
+    { name: "crypto", items: [{ datetime: now - 9 * 3600 }] },
+  ];
+  const checks = validateFinnhubLaneScan(allStale, now);
+  assert.ok(noHardFails(checks) && checks.some((c) => c.warn && c.name.includes("NO lane")));
+  assert.ok(validateFinnhubLaneScan([{ name: "empty", items: [] }], now).some((c) => c.warn));
 });
 
 test("finnhub news validator flags missing source and duplicate ids", () => {
@@ -37,11 +56,12 @@ test("finnhub news validator flags missing source and duplicate ids", () => {
   assert.equal(checks.find((c) => c.name.includes("unique ids")).ok, false);
 });
 
-test("finnhub company-news requires archive depth", () => {
+test("finnhub company-news: deep tail passes, shallow tail is advisory-only", () => {
   const deep = [{ id: 1, datetime: now - 80 * 86400, headline: "old", source: "x", url: "https://x.co" }];
   assert.ok(allOk(validateFinnhubCompanyNews(deep, 90, now)));
   const shallow = [{ id: 1, datetime: now - 10 * 86400, headline: "new", source: "x", url: "https://x.co" }];
-  assert.ok(!allOk(validateFinnhubCompanyNews(shallow, 90, now)));
+  const checks = validateFinnhubCompanyNews(shallow, 90, now);
+  assert.ok(noHardFails(checks) && checks.some((c) => c.warn && c.name.includes("tail")));
 });
 
 test("finnhub earnings requires estimates on >50% of rows", () => {
@@ -95,26 +115,28 @@ test("rss parser handles rss + atom, validator enforces timestamps", () => {
   assert.ok(allOk(validateRss(atom, "atom")));
 });
 
-test("finnhub archive probe: items prove depth, empty proves recent-only", () => {
+test("finnhub archive probe: deep = pass, recent-only = advisory warning with the verdict", () => {
   assert.ok(allOk(validateFinnhubArchiveProbe([{ id: 1 }])));
-  assert.ok(!allOk(validateFinnhubArchiveProbe([])));
+  const empty = validateFinnhubArchiveProbe([]);
+  assert.ok(noHardFails(empty) && empty.every((c) => c.warn) && empty[0].name.includes("RECENT-ONLY"));
 });
 
 test("cnn truth-social archive validator (real shape: root array)", () => {
   const t = Date.now();
-  const rootArray = [
-    { id: "1", created_at: new Date(t - 4 * 3600_000).toISOString(), content: "quiet night" },
-    { id: "2", created_at: new Date(t - 6 * 3600_000).toISOString(), content: "post" },
-  ];
+  const mkCorpus = (n, newestAgeMs) => Array.from({ length: n }, (_, i) => ({
+    id: String(n - i), created_at: new Date(t - newestAgeMs - i * 60_000).toISOString(), content: `p${i}`,
+  }));
+  const corpus = mkCorpus(10_001, 4 * 3600_000); // 10k posts, newest 4h old (quiet hours)
   const freshFile = t - 3 * 60_000;
-  // quiet-hours posts + freshly refreshed file => pass
-  assert.ok(allOk(validateCnnArchive(rootArray, freshFile, t)));
-  // freshly refreshed file but posts 4h old is STILL a pass (age is informational)
-  const checks = validateCnnArchive(rootArray, freshFile, t);
-  assert.equal(checks.find((c) => c.name.includes("newest post age")).ok, true);
-  // stale file => cadence check fails
-  assert.ok(!allOk(validateCnnArchive(rootArray, t - 2 * 3600_000, t)));
-  // object shape still tolerated
-  assert.ok(allOk(validateCnnArchive({ posts: rootArray }, freshFile, t)));
-  assert.ok(!allOk(validateCnnArchive({ error: "nope" }, freshFile, t)));
+  // quiet-hours posts + freshly refreshed file + real corpus => full pass
+  assert.ok(allOk(validateCnnArchive(corpus, freshFile, t)));
+  // stale file => cadence becomes an advisory warning, not a failure
+  const stale = validateCnnArchive(corpus, t - 2 * 3600_000, t);
+  assert.ok(noHardFails(stale) && stale.some((c) => c.warn && c.name.includes("NOT a live lane")));
+  // tiny corpus fails the backfill-depth check (hard)
+  const tiny = mkCorpus(3, 60_000);
+  assert.ok(!validateCnnArchive(tiny, freshFile, t).find((c) => c.name.includes("corpus")).ok);
+  // object shape still tolerated; garbage fails hard
+  assert.ok(allOk(validateCnnArchive({ posts: corpus }, freshFile, t)));
+  assert.ok(!validateCnnArchive({ error: "nope" }, freshFile, t)[0].ok);
 });

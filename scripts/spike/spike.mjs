@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import {
   check, summarize,
   validateFinnhubNews, validateFinnhubCompanyNews, validateFinnhubEarnings,
-  validateFinnhubArchiveProbe,
+  validateFinnhubArchiveProbe, validateFinnhubLaneScan,
   validateMarketauxNews, validateMarketauxEntitySearch,
   validateRss, validateCnnArchive,
 } from "./lib.mjs";
@@ -84,6 +84,21 @@ async function spikeFinnhub(report) {
   const ec = await get(`${base}/api/v1/calendar/earnings?from=${fmtDate(new Date())}&to=${fmtDate(ecTo)}`, { headers: h });
   recordHttpStatus(report, "earnings calendar", ec);
   if (ec.json) report.push(...validateFinnhubEarnings(ec.json));
+
+  // Lane scan: which free lanes are actually dense/fresh? (categories + per-symbol 1-day windows)
+  const lanes = [];
+  for (const category of ["forex", "crypto", "merger"]) {
+    const r = await get(`${base}/api/v1/news?category=${category}`, { headers: h });
+    lanes.push({ name: category, items: Array.isArray(r.json) ? r.json.slice(0, 50) : null });
+    report.push(check(`lane ${category}: HTTP 200`, r.status === 200, `status ${r.status}`));
+  }
+  const oneDayAgo = new Date(Date.now() - 864e5);
+  for (const symbol of ["AAPL", "NVDA", "MSFT"]) {
+    const r = await get(`${base}/api/v1/company-news?symbol=${symbol}&from=${fmtDate(oneDayAgo)}&to=${fmtDate(new Date())}`, { headers: h });
+    lanes.push({ name: `co:${symbol}(1d)`, items: Array.isArray(r.json) ? r.json : null });
+    report.push(check(`lane co:${symbol}: HTTP 200`, r.status === 200, `status ${r.status}`));
+  }
+  report.push(...validateFinnhubLaneScan(lanes));
 
   const econ = await get(`${base}/api/v1/calendar/economic?from=${fmtDate(new Date())}&to=${fmtDate(ecTo)}`, { headers: h });
   report.push(check(
@@ -159,8 +174,8 @@ async function main() {
     const report = { ...summarize(name, checks), note: "no secrets — safe to share with the agent" };
     allPass &&= report.pass;
     writeFileSync(join(OUTDIR, `${name}.json`), JSON.stringify(report, null, 2));
-    const mark = (c) => (c.ok ? "  ✓" : "  ✗");
-    console.log(`\n${name} — ${report.pass ? "PASS" : "FAIL"}`);
+    const mark = (c) => (c.ok ? "  ✓" : c.warn ? "  ⚠" : "  ✗");
+    console.log(`\n${name} — ${report.pass ? "PASS" : "FAIL"}${report.warnings ? ` (${report.warnings} advisory warning${report.warnings > 1 ? "s" : ""} — measured facts, not errors)` : ""}`);
     for (const c of checks) console.log(`${mark(c)} ${c.name}${c.detail ? ` — ${c.detail}` : ""}`);
   }
   console.log(`\nReports (contain NO keys): ${OUTDIR}/*.json — paste or attach these.`);

@@ -25,8 +25,12 @@ npm run spike -- marketaux
 npm run spike -- rss
 ```
 
-Expected runtime: under a minute. Budgets touched: ~4 Finnhub calls (of
+Expected runtime: under a minute. Budgets touched: ~13 Finnhub calls (of
 60/min — negligible) and **2 Marketaux calls (of your 100/day)**.
+
+Legend: **✓** verified good · **⚠** advisory — a measured fact that shapes the
+design (e.g. "free tier is recent-only"), NOT an error; the run still passes ·
+**✗** hard failure (fix or re-run).
 
 ## 3. Send the report back
 

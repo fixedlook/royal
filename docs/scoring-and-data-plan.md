@@ -195,9 +195,31 @@ Verified facts now baked into gate assumptions:
 - **RSS layer:** Fed press (20 items), BLS, ECB, SEC EDGAR 8-K (40 items) and
   StockTitan (100 items) all reachable with parseable titles/links/timestamps.
 - **CNN Truth Social archive:** root-array JSON `{id, created_at, content,
-  url, media, engagement counts}` — ingested as the social baseline/backfill;
-  content can be empty on media posts; freshness is judged by HTTP
-  `Last-Modified`, since newest *post* age stretches during quiet hours.
+  url, media, engagement counts}` — content can be empty on media posts;
+  freshness is judged by HTTP `Last-Modified`, since newest *post* age
+  stretches during quiet hours.
+
+**Run 2 additions (decisive):**
+
+- **Finnhub free is LIVE FLOW ONLY** — the 1-year-old archive probe returned 0
+  items (recent-only confirmed, ~5-day tail observed). Historical news cannot
+  be backfilled from Finnhub free at any throttle.
+- **Finnhub `general` lane is a thin curated top-news lane** (~26 items/day,
+  100 items span ~91h; head observed 200 min stale). It is NOT a wire. Wire
+  flow = StockTitan + official RSS; dense lanes are per-symbol company news
+  (AAPL ≈ 49 items/day). A lane scan in the runner now maps which free lanes
+  are dense/fresh each run.
+- **CNN archive is backfill-grade, not live** — 36,804-post corpus verified
+  (real presidential-post history for trap labeling and backtests), but the
+  updater measured hours-stale on 2026-10-12, not the advertised ~5 minutes.
+  The live presidential lane remains the gated relay decision in §D.
+- **New design decision (spike-derived):** the immutable store keeps **raw
+  items** (headline/source/timestamp/url) from the first day of integration,
+  not just scored assessments. Free tiers have no useful archive, so the
+  evaluation corpus must compound — yesterday's headlines cannot be recalled
+  later. Optional backfill supplements: Alpha Vantage news (25 req/day
+  trickle; treat as evaluation-only until point-in-time correctness is
+  proven) or Marketaux paid history later.
 
 **Licensing:** displaying headlines inside the UI is redistribution; display
 rights must be confirmed in writing before any public launch. API keys never
@@ -211,7 +233,8 @@ accounts and are injected via environment variables.
    local in `.env`; only the secret-free report comes back to the agent).
 2. Engine interfaces + event-type registry scaffold (fields marked provisional
    per provider).
-3. Scoring engine v1 (flag-count logic) + immutable assessment store +
+3. Scoring engine v1 (flag-count logic) + immutable assessment store
+   (assessments AND raw items — spike-derived; see §3D spike results) +
    calculation tests.
 4. Provider integration → manually reviewed shadow assessments.
 5. Frozen shadow window → reliability review → only then any probability claims.

@@ -2,8 +2,13 @@
 // Each validator returns [{name, ok, detail}] — no network, no secrets.
 // The required fields come from docs/scoring-and-data-plan.md, section 3.
 
-export function check(name, ok, detail = "") {
-  return { name, ok: Boolean(ok), detail: String(detail) };
+export function check(name, ok, detail = "", warn = false) {
+  return { name, ok: Boolean(ok), warn: Boolean(warn), detail: String(detail) };
+}
+
+// A WARN is a measured fact that shapes design decisions — not an error.
+export function warn(name, detail = "") {
+  return check(name, false, detail, true);
 }
 
 const DAY = 86400;
@@ -41,16 +46,47 @@ export function validateFinnhubNews(items, now = Math.floor(Date.now() / 1000)) 
   const ages = items.map((i) => now - i.datetime).filter((a) => a >= 0);
   const maxAge = ages.length ? Math.max(...ages) : null;
   const minAge = ages.length ? Math.min(...ages) : null;
+  out.push(
+    minAge !== null && minAge < 60 * 60
+      ? check("news: newest item under 60 min old (live latency)", true, `newest is ${(minAge / 60).toFixed(0)}m old`)
+      : warn(
+        `news: newest item older than 60 min — ${minAge === null ? "no parseable ages" : `${(minAge / 60).toFixed(0)}m — free 'general' is a thin top-news lane, not a wire; wire flow comes from StockTitan/RSS per plan §3`}`,
+      ),
+  );
   out.push(check(
-    "news: newest item under 120 min old (live latency)",
-    minAge !== null && minAge < 120 * 60,
-    minAge === null ? "no parseable ages" : `newest is ${(minAge / 60).toFixed(0)}m old`,
-  ));
-  out.push(check(
-    "news: batch span (informational; weekends span days)",
+    "news: batch shape (informational)",
     true,
-    maxAge === null ? "n/a" : `${items.length} items across ${(maxAge / 3600).toFixed(1)}h`,
+    maxAge === null ? "n/a" : `${items.length} items across ${(maxAge / 3600).toFixed(1)}h ≈ ${(items.length / Math.max(maxAge / 86400, 0.04)).toFixed(0)}/day`,
   ));
+  return out;
+}
+
+// Per-lane scan across Finnhub categories + per-symbol company-news windows.
+// lanes: [{name, items}] — records which free lanes are actually dense/fresh.
+export function validateFinnhubLaneScan(lanes, now = Math.floor(Date.now() / 1000)) {
+  const out = [];
+  const fresh = [];
+  for (const lane of lanes) {
+    if (!Array.isArray(lane.items) || lane.items.length === 0) {
+      out.push(warn(`lane ${lane.name}: no items returned`));
+      continue;
+    }
+    const ages = lane.items.map((i) => now - i.datetime).filter((a) => Number.isFinite(a) && a >= 0);
+    const minAge = ages.length ? Math.min(...ages) : null;
+    const freshMin = minAge === null ? null : Math.round(minAge / 60);
+    if (freshMin !== null && freshMin < 60) fresh.push(lane.name);
+    out.push(check(
+      `lane ${lane.name}: newest ${freshMin === null ? "n/a" : `${freshMin}m`} old (${lane.items.length} items) — informational`,
+      true,
+    ));
+  }
+  const dense = lanes.filter((l) => Array.isArray(l.items) && l.items.length >= 50).map((l) => l.name);
+  out.push(
+    fresh.length > 0
+      ? check("at least one lane fresh (<60m head)", true, fresh.join(", "))
+      : warn("NO lane had a sub-60m head — free Finnhub heads are stale across the board; the live wire role belongs to StockTitan/RSS, Finnhub serves per-symbol depth"),
+  );
+  if (dense.length > 0) out.push(check("dense lanes (>=50 items/window)", true, dense.join(", ")));
   return out;
 }
 
@@ -59,12 +95,13 @@ export function validateFinnhubCompanyNews(items, windowDays = 90, now = Math.fl
   out.push(check("company-news: returns items", Array.isArray(items) && items.length > 0, `${items?.length ?? 0} items`));
   if (!Array.isArray(items) || items.length === 0) return out;
   const earliest = Math.min(...items.filter((i) => isSecondPrecisionUnix(i.datetime)).map((i) => i.datetime));
-  // Depth proof: data reaches at least 60 days back inside the requested window.
-  out.push(check(
-    `company-news: archive depth proven (earliest item >${60}d old within a ${windowDays}d window)`,
-    Number.isFinite(earliest) && earliest <= now - 60 * DAY,
-    Number.isFinite(earliest) ? `earliest is ${((now - earliest) / DAY).toFixed(0)}d old` : "no timestamps",
-  ));
+  // Tail depth decided by validateFinnhubArchiveProbe; here it is informational.
+  out.push(Number.isFinite(earliest) && earliest <= now - 60 * DAY
+    ? check(`company-news: archive depth proven (earliest item >60d old within a ${windowDays}d window)`, true, `earliest is ${((now - earliest) / DAY).toFixed(0)}d old`)
+    : warn(`company-news: ${windowDays}d window served only ~${Number.isFinite(earliest) ? ((now - earliest) / DAY).toFixed(0) : "?"}d of tail — see archive probe for the depth verdict`),
+  );
+  const perDay = items.length / Math.max((now - (Number.isFinite(earliest) ? earliest : now)) / DAY, 0.5);
+  out.push(check("company-news: observed density (informational)", true, `${items.length} items, ≈${perDay.toFixed(0)}/day`));
   out.push(check(
     "company-news: url + source on every item",
     items.every((i) => /^https?:\/\//.test(i.url ?? "") && (i.source ?? "").length > 0),
@@ -163,13 +200,11 @@ export function validateRss(xml, feedName = "feed") {
 
 export function validateFinnhubArchiveProbe(items) {
   const out = [];
-  out.push(check(
-    "company-news: free archive probe (a window ~1 year old returns data)",
-    Array.isArray(items) && items.length > 0,
-    Array.isArray(items)
-      ? `${items.length} items in old window — ${items.length > 0 ? "deep archive confirmed; the 5-day tail earlier means per-call caps, so paginate day-by-day for backfill" : "empty: free tier is recent-only; plan must source backfill elsewhere"}`
-      : "no response array",
-  ));
+  const gotItems = Array.isArray(items) && items.length > 0;
+  out.push(gotItems
+    ? check("company-news: archive probe verdict — deep archive confirmed (paginate day-by-day for backfill)", true, `${items.length} items in a ~1-year-old window`)
+    : warn("company-news: archive probe verdict — free tier is RECENT-ONLY (0 items in a ~1-year-old window); historical evaluation corpus must be accumulated or sourced elsewhere"),
+  );
   return out;
 }
 
@@ -197,14 +232,21 @@ export function validateCnnArchive(json, lastModifiedMs = null, nowMs = Date.now
     Number.isFinite(latest) ? `newest post is ${((nowMs - latest) / 3_600_000).toFixed(1)}h old` : "no timestamps",
   ));
   out.push(check(
-    "cnn-truth-archive: file still being refreshed (HTTP Last-Modified ≤ 15 min)",
-    lastModifiedMs !== null && nowMs - lastModifiedMs <= 15 * 60_000,
-    lastModifiedMs === null ? "no Last-Modified header" : `refreshed ${((nowMs - lastModifiedMs) / 60_000).toFixed(1)} min ago`,
+    "cnn-truth-archive: backfill corpus depth",
+    posts.length >= 10_000,
+    `${posts.length} posts on file`,
   ));
+  const lastModAge = lastModifiedMs === null ? null : nowMs - lastModifiedMs;
+  out.push(lastModAge !== null && lastModAge <= 15 * 60_000
+    ? check("cnn-truth-archive: live cadence (HTTP Last-Modified ≤ 15 min)", true, `refreshed ${(lastModAge / 60_000).toFixed(1)} min ago`)
+    : warn(`cnn-truth-archive: last refreshed ${lastModAge === null ? "unknown" : `${(lastModAge / 60_000).toFixed(0)} min`} ago — NOT a live lane today; use as backfill corpus, gated relay decision covers the live presidential lane`),
+  );
   return out;
 }
 
 export function summarize(provider, checks) {
-  const failures = checks.filter((c) => !c.ok);
-  return { provider, when: new Date().toISOString(), pass: failures.length === 0, checks };
+  const failures = checks.filter((c) => !c.ok && !c.warn);
+  const warnings = checks.filter((c) => c.warn);
+  return { provider, when: new Date().toISOString(), pass: failures.length === 0, warnings: warnings.length, checks };
 }
+

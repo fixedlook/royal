@@ -59,9 +59,14 @@ const marketauxApp = http.createServer((req, res) => {
 const rssApp = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
   if (u.pathname.endsWith(".json")) {
-    // real CNN shape: root is an ARRAY of posts; mark the file as freshly refreshed
-    res.writeHead(200, { "content-type": "application/json", "last-modified": new Date(Date.now() - 3 * 60_000).toUTCString() });
-    return res.end(JSON.stringify([{ id: "1", created_at: new Date(Date.now() - 5 * 60000).toISOString(), content: "post", media: [], url: "https://ex.co/1" }]));
+    // Real CNN shape: root is an ARRAY of posts. Deliberately STALE last-modified
+    // (2h) — the cadence check must degrade to an advisory warning, not a failure.
+    const n = 10_001;
+    const posts = Array.from({ length: n }, (_, i) => ({
+      id: String(n - i), created_at: new Date(Date.now() - 5 * 60_000 - i * 60_000).toISOString(), content: "p",
+    }));
+    res.writeHead(200, { "content-type": "application/json", "last-modified": new Date(Date.now() - 2 * 3600_000).toUTCString() });
+    return res.end(JSON.stringify(posts));
   }
   res.writeHead(200, { "content-type": "application/rss+xml" });
   res.end(`<rss><channel><item><title>Fixture headline</title><link>https://fed.co/1</link><pubDate>Mon, 12 Oct 2026 14:00:00 +0000</pubDate></item></channel></rss>`);
@@ -91,6 +96,13 @@ test("spike runner passes end-to-end against mocks", { timeout: 60_000 }, async 
       const keys = report.checks.map((c) => Object.values(c).join(" ")).join("\n");
       assert.ok(!keys.includes("mock-token"), "report must never contain tokens");
     }
+    // Warn semantics proven end-to-end: stale CNN cadence degraded to advisory,
+    // suite still PASSED and carried the warning through to the report.
+    const rssReport = JSON.parse(readFileSync(join(OUTDIR, "rss.json"), "utf8"));
+    assert.ok(rssReport.warnings >= 1, "expected at least one advisory warning in rss report");
+    assert.ok(rssReport.checks.some((c) => c.warn && c.name.includes("NOT a live lane")));
+    const finnhubReport = JSON.parse(readFileSync(join(OUTDIR, "finnhub.json"), "utf8"));
+    assert.match(finnhubReport.checks.some((c) => c.name.includes("at least one lane fresh")) ? "yes" : "no", /yes/, "lane scan verdict recorded");
   } finally {
     finnhubApp.close(); marketauxApp.close(); rssApp.close();
     rmSync(OUTDIR, { recursive: true, force: true });
