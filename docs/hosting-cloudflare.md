@@ -51,7 +51,23 @@ directory should resolve. If the deploy log shows a resolve error, copy
 `lib/news-wire-core.mjs` next to the worker (e.g. `worker/lib/`) and fix the
 import. Agent: record the outcome in AGENTS.md so the knowledge persists.
 
-## Alternative: Cloudflare **Pages** project (also fully supported)
+## Known origin-side blocks (verified 2026-10-12, both hosts)
+
+- **BLS and SEC EDGAR return HTTP 403 to serverless fetchers** — verified from
+  both Cloudflare and Netlify (AWS) egress. Their access policies block
+  datacenter ASNs generically; browser/direct fetches work. The wire reports
+  these lanes honestly as `ok: false` in `meta.lanes` (the UI shows them
+  offline) and keeps serving the remaining lanes.
+- Mitigation ladder, in order: (1) policy-compliant descriptive User-Agent
+  with operator contact — shipped; (2) if still blocked, a third-party text
+  relay such as `r.jina.ai` — only with owner's explicit consent (adds an
+  upstream dependency); (3) structural fix later: the FXMacroData calendar and
+  official announcements cover most of the BLS lane's information need
+  anyway (see `docs/scoring-and-data-plan.md` §3B).
+- The Finnhub lane reads `FINNHUB_TOKEN` from the host env at request time,
+  but env vars are only attached at deploy time — after adding/changing the
+  Secret, make sure a new deployment has run (push or "Retry deployment"),
+  then check `meta.lanes` shows `{name:"Finnhub general", ok:true}`.
 
 The Pages-style adapter remains in the repo at `functions/api/news.js`. If you
 ever create a Pages project instead (Pages → Connect to Git, framework Vite,
