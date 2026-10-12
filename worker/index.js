@@ -8,7 +8,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/api/news" && request.method === "GET") {
-      return wireHandler({ FINNHUB_TOKEN: env?.FINNHUB_TOKEN });
+      return wireHandler({ FINNHUB_TOKEN: env?.FINNHUB_TOKEN }, request);
     }
     return env.ASSETS.fetch(request);
   },

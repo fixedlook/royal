@@ -5,5 +5,5 @@
 import { wireHandler } from "../../lib/news-wire-core.mjs";
 
 export async function onRequestGet(context) {
-  return wireHandler({ FINNHUB_TOKEN: context.env?.FINNHUB_TOKEN });
+  return wireHandler({ FINNHUB_TOKEN: context.env?.FINNHUB_TOKEN }, context.request);
 }

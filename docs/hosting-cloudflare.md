@@ -68,6 +68,11 @@ import. Agent: record the outcome in AGENTS.md so the knowledge persists.
   but env vars are only attached at deploy time — after adding/changing the
   Secret, make sure a new deployment has run (push or "Retry deployment"),
   then check `meta.lanes` shows `{name:"Finnhub general", ok:true}`.
+  Placement check without exposing anything: open `/api/news?debug=newsenv` —
+  it answers `{ "finnhub_token_configured": true|false }` exactly.
+  The Secret must be set at **royal (Workers) → Settings → Environment
+  variables** (type Secret, scope Production) — NOT on a Pages project and
+  NOT under Build variables.
 
 The Pages-style adapter remains in the repo at `functions/api/news.js`. If you
 ever create a Pages project instead (Pages → Connect to Git, framework Vite,

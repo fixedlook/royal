@@ -12,6 +12,18 @@ import { join } from "node:path";
 const execFileP = promisify(execFile);
 const now = Date.now();
 const newsModuleUrl = new URL("../../netlify/functions/news.mjs", import.meta.url).pathname;
+const coreModuleUrl = new URL("../../lib/news-wire-core.mjs", import.meta.url).pathname;
+
+// debug endpoint: booleans only
+test("debug=newsenv exposes booleans only, never env values", { timeout: 30_000 }, async () => {
+  const driver = join(mkdtempSync(join(tmpdir(), "royal-fn-")), "debug.mjs");
+  writeFileSync(driver, `import { wireHandler } from ${JSON.stringify(coreModuleUrl)};\nconst noToken = await (await wireHandler({}, new Request("https://x/api/news?debug=newsenv"))).json();\nconst withToken = await (await wireHandler({ FINNHUB_TOKEN: "mock-secret-2" }, new Request("https://x/api/news?debug=newsenv"))).json();\nconsole.log(JSON.stringify({ noToken, withToken }));`);
+  const { stdout } = await execFileP(process.execPath, [driver], { env: { PATH: process.env.PATH }, timeout: 30_000 });
+  const { noToken, withToken } = JSON.parse(stdout);
+  assert.equal(noToken.finnhub_token_configured, false);
+  assert.equal(withToken.finnhub_token_configured, true);
+  assert.ok(!JSON.stringify({ noToken, withToken }).includes("mock-secret-2"), "env values are never echoed");
+});
 
 const rssFeed = (items) => `<rss><channel>${items
   .map(([title, url, date]) => `<item><title>${title}</title><link>${url}</link><pubDate>${date}</pubDate></item>`)
