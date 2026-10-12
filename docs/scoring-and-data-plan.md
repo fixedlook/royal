@@ -79,31 +79,101 @@ scheduled context — never a free-floating score.
 The hard gates only exist if providers deliver the required fields. Providers
 differ in timestamp precision, first-release versus echo handling, archive
 depth, and redistribution terms — so a short spike per candidate is required
-before the registry's required-fields are finalised. Three data classes:
+before the registry's required-fields are finalised. Four data classes:
 
-### A. Headline / news feed
+The shortlist below was verified against live provider docs in October 2026.
+Tier limits and pricing are perishable — re-verify each at implementation
+time, and spike-test every channel before its required-fields are finalised.
+
+### A. Headline / news feed (free spine)
 
 Needs: second-precision timestamps, first-release versus update distinction,
-source identity (for clustering and source-independence), months of archive for
-evaluation, low latency, and terms that allow storage and redisplay. Candidates
-to evaluate (to be verified by spike, not pre-committed): Benzinga, Finnhub,
-Polygon.io, Marketaux, Alpha Vantage (evaluation use only until point-in-time
-correctness is proven), and enterprise desks such as MT Newswires or LSEG.
+source identity (for clustering and source-independence), archive depth for
+evaluation, low latency, and terms that allow storage and redisplay. Verified
+free stack (owner-approved; every channel still spike-tested with real keys):
+
+- **Finnhub** — primary live loop: 60 calls/min, no daily cap; general and
+  company news with source/timestamp/URL; company news up to 1 year back
+  (North America); earnings calendar (1 month) with estimates.
+- **Primary-source RSS** — the speed layer for scheduled macro: Federal Reserve
+  press releases, BLS, BEA, US Treasury, ECB press feeds; SEC EDGAR full-text
+  filings; PR Newswire / Business Wire / GlobeNewswire company releases;
+  StockTitan (free real-time aggregator of official releases, the closest
+  free thing to a wire squawk). Free, official, seconds after release.
+- **Marketaux** — enrichment only: 100 requests/day; entity/ticker tagging and
+  per-article sentiment (extraction hints, never a score). Lookup/cache on
+  Finnhub-flagged stories — the day budget cannot carry a poll loop.
+- **Polygon.io (Massive)** — redundancy: 5 calls/min; ticker news with
+  publisher metadata.
+- **Alpha Vantage** — backfill/prototypes only: 25 requests/day total cannot
+  carry a live loop.
+- **Stockdata.org** — alternate enrichment: 100 requests/day, news + sentiment.
+
+Anchor benchmark: FinancialJuice (the product this stack is measured against)
+has no API and its free tier is delayed — the stack above exceeds it for
+machine use; its real-time product is Pro-tier paid.
 
 ### B. Economic calendar with expectations (consensus)
 
-The gate-critical provider: actual / consensus / prior / revised values per
-event, release timestamps, and consistent event IDs over history. Candidates:
-Trading Economics, Econoday, Finnhub economic calendar. Consensus history is the
-scarce resource here — the confidence gates depend on it, so archive depth must
-be proven during the spike.
+The gate-critical class, and the honest weak spot. **Trading Economics** (whose
+guest key was verified discontinued July 2026) is now paid-only, and free
+consensus history is effectively unavailable. Verified free options:
+
+- **FXMacroData free** — official USD macro releases, 100 requests/day, no key,
+  second-precision timestamps, **but 15-minute delayed on free**: fine for
+  calendar display and backtest prototypes, insufficient for real-time gates;
+  its paid tier (~$50/mo) is the likeliest eventual pick.
+- **Finnhub earnings calendar** — 1-month window with estimates (earnings only).
+- **ALFRED (St. Louis Fed)** — free point-in-time vintage actuals with revision
+  history; no consensus. The gold standard for honest backtesting of actuals.
+- **Forex Factory weekly XML** — forecast/previous/impact, current week only;
+  unofficial: display-only prototype use (ToS gray; no history).
+
+Consequence for the gates: until a paid consensus provider is chosen, events
+without proven consensus score as "expectation comparison unavailable"
+(the insufficient-information gate), never silently omitted — the gates were
+designed for exactly this state.
 
 ### C. NQ market data
 
 Needs: CME NQ tick or 1-second bars, documented continuous-contract handling
 (roll), historical depth for triple-barrier labeling, and a real-time snapshot
-for trap eligibility. Candidates: Databento (GLBX), Polygon futures, dxFeed or
-Rithmic (enterprise). Roll/back-adjustment documentation is part of the spike.
+for trap eligibility. Candidates: Databento (GLBX; onboarding credits should
+cover a first full historical pull — verify current terms), dxFeed or Rithmic
+(enterprise), Polygon futures. Roll/back-adjustment documentation is part of
+the spike.
+
+### D. Social / head-of-state channel (speed layer — gated, owner-asked)
+
+Distinct value: unscheduled posts (e.g. presidential policy posts) and fast
+terminal-flash reposts that precede wire write-ups. Verified October 2026:
+
+- **X (Twitter) official API: the free tier is write-only — no reads.**
+  Reading is pay-per-use credits (≈$0.005/post read; pricing in flux through
+  2026 — re-verify) or legacy Basic ≈$200/month. Unofficial relay APIs
+  (e.g. twitterapi.io ≈$0.00015/post) are cheap and fast but ToS-gray:
+  prototype/spike use only, never production. Accounts worth the read cost:
+  fast terminal-echo accounts (@DeItaone/Walter Bloomberg, @FirstSquawk,
+  @LiveSquawk, @zerohedge).
+- **Truth Social** — the primary venue for presidential posts (first and often
+  only there). No official API. Verified free/cheap paths:
+  - **CNN public archive** (ix.cnn.io/data/truth-social/truth_archive.json),
+    refreshed ~5 minutes, free — baseline, backfill, and display fallback;
+    too slow for trading edge.
+  - **Unofficial relays** (Apify Truth-Social actors ≈$2/1,000 posts,
+    schedulable at minute cadence; ScrapeCreators JSON endpoint) —
+    prototype-grade, ToS-gray.
+- **Non-negotiable rules:** ingest raw post text + timestamps only; never
+  accept vendor "AI trading signal/confidence" wrappers (discarded per the
+  no-vendor-sentiment rule). A lone social post is **single-source** until an
+  independent outlet confirms, so it stays capped and low-confidence by
+  design — the gates already enforce this. `social-post` is its own event
+  type in the registry, with dedupe against the news channel within a
+  ±60-second echo window.
+
+Build order for this class: free spine (A + B + CNN archive) first; paid X/Truth-Social
+reads only after a spike proves they add unique speed over the spine — a
+decision gate, not a prerequisite.
 
 **Licensing:** displaying headlines inside the UI is redistribution; display
 rights must be confirmed in writing before any public launch. API keys never
