@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -24,10 +25,19 @@ if (fs.readFileSync(path.join(wellKnownOutput, 'discord'), 'utf8') !== fs.readFi
   throw new Error('The published Discord verification file does not match public/.well-known/discord.');
 }
 // Public, non-secret build information lets us verify Git-connected deploys
-// without requiring access to the owner's Netlify account or CLI credentials.
+// without requiring access to the owner's host account or CLI credentials.
+// Host-specific commit envs: Netlify COMMIT_REF, Cloudflare Pages
+// CF_PAGES_COMMIT_SHA; repo HEAD is the final fallback (owner-local builds).
+let buildCommit;
+try {
+  buildCommit = process.env.COMMIT_REF || process.env.CF_PAGES_COMMIT_SHA
+    || execSync('git rev-parse HEAD', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+} catch {
+  buildCommit = null;
+}
 fs.writeFileSync(path.join(output, 'version.json'), JSON.stringify({
   app: 'Royal',
-  commit: process.env.COMMIT_REF || null,
+  commit: buildCommit,
   built_at: new Date().toISOString(),
 }, null, 2) + '\n');
 console.log(`Website build ready: ${path.join(output, 'index.html')}`);
