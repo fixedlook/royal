@@ -13,3 +13,5 @@ Non-secret provider/site IDs, the historical deployment snapshot, confirmed rena
 Original `pulse.*` browser-storage keys are intentionally retained to avoid resetting existing preferences during the rebrand. A hostname change uses a different browser origin, so local preferences do not automatically transfer between the old and new addresses.
 
 The GitHub repository is private. Browser-delivered HTML/CSS/JavaScript is necessarily public, as with any client-side website. Actual news fetching, calibrated scoring, accounts and alert delivery are still deferred.
+
+When scoring work begins, follow `docs/scoring-and-data-plan.md`: it records the owner-approved methodology (direction/confidence/trap as separate outputs, confidence as an evidence index, hard gates, daily-bias rules), the adopted review amendments, and the provider-first decision order (news, calendar-with-consensus, NQ market data). Do not reintroduce LLM self-reported confidence or probability-labeled confidence, do not design hard gates around provider fields that a spike has not proven to exist, and never commit API keys anywhere in the repository.

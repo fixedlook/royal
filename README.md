@@ -90,6 +90,8 @@ The original `pulse.*` browser-storage keys are retained so rebranding does not 
 
 Replace fixtures with normalized provider records, implement calibrated scoring on a backend, connect verified calendar data, and add authenticated accounts and alert delivery. Provider credentials must never be exposed in browser code.
 
+The approved scoring methodology — separate direction / confidence(evidence-index) / trap outputs, hard gates, the session-level **daily bias**, review amendments, and the provider-first data plan (news, calendar-with-consensus, NQ market data) — lives in [`docs/scoring-and-data-plan.md`](docs/scoring-and-data-plan.md). It governs any future scoring implementation.
+
 ## Production deployment
 
 Verified production destination: **https://royal-nq.netlify.app**. The existing project was renamed from `pulse-nq` to `royal-nq`; its site ID is unchanged. The Royal branding is live: a public check on 2026-10-11 showed *Royal — NQ News Intelligence* and the generated `/version.json` reported commit `501af48` built by Netlify from `main`. Later on 2026-10-11 the owner moved the Netlify production branch from `main` to the Arena session branch (currently **`arena/49c75fd3-royal`**): tested pushes to that branch now publish production automatically, and the old open-and-merge release PR workflow is retired. Source code is kept in the private GitHub repository [`fixedlook/royal`](https://github.com/fixedlook/royal). Browser-delivered HTML/CSS/JavaScript is public, as with any client-side website.
