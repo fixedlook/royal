@@ -11,7 +11,7 @@
     "test:build": "node --test scripts/build-site.test.mjs",
     "spike": "node scripts/spike/spike.mjs",
     "spike:test": "node --test scripts/spike/lib.test.mjs scripts/spike/spike-mock.test.mjs",
-    "function:test": "node --test netlify/functions/news.test.mjs",
+    "function:test": "node --test scripts/spike/news-function.test.mjs",
     "export:preview": "npm run build && node scripts/export-preview.mjs",
     "build:site": "npm run export:preview && node scripts/build-site.mjs",
     "deploy:site": "npm run build:site && node scripts/deploy-site.mjs"

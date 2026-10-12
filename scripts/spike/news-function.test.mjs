@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 const execFileP = promisify(execFile);
 const now = Date.now();
-const newsModuleUrl = new URL("./news.mjs", import.meta.url).pathname;
+const newsModuleUrl = new URL("../../netlify/functions/news.mjs", import.meta.url).pathname;
 
 const rssFeed = (items) => `<rss><channel>${items
   .map(([title, url, date]) => `<item><title>${title}</title><link>${url}</link><pubDate>${date}</pubDate></item>`)
