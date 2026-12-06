@@ -1,126 +1,122 @@
-# Royal — NQ news intelligence UI
+# Royal
 
-A responsive, front-end-only Nasdaq futures news workspace. The **Silver** revision combines pearl-white surfaces, silver/graphite accents, frosted glass, architectural typography, a flowing Chinese-dragon sculpture, and coordinated idle motion. The active UI is fully monochrome—no purple accents.
+Royal is a desktop control surface for **user-recorded** Windows macros — the repetitive click loops in simulator and tower-defense games, raid retries, and other chores.
 
-**Every headline, price, calendar event, confidence value and trap score is a fictional fixture.** No news provider, scoring model, account system, rule evaluation, or notification delivery is connected. Confidence is not a win-rate prediction; this prototype is not financial advice.
+You record the loop once. Royal replays it with clean timing, the Assistant proposes cleanup steps for the parts that break, and the runtime stays visible and interruptible the whole time. Nothing is injected into the game: Royal sends ordinary mouse and keyboard input, only while you have it armed.
 
-## Run
+> **Status:** foundation build (`0.1.0`). The native shell, design system and all screens exist. Capturing, replaying and the suggestion engine are stubbed and land in the next iterations — see [ROADMAP.md](ROADMAP.md).
 
-```bash
-npm ci
-npm run dev
-```
+![Overview](docs/screenshots/overview.png)
 
-Vite listens on `0.0.0.0:5173` and accepts the Arena live-preview host. `npm run build` creates production assets.
+## Download
 
-## Silver glass design
+Every push builds `Royal.exe`:
 
-- An open, elongated dragon pose: a distinct head on the right, a continuous neck/torso, two shoulder legs, two hip legs, and a tapering tail ending on the left; **no closed ring or head/tail merge**
-- Optimized transparent artwork, rather than a studio-background rectangle, so atmospheric light and glass can show around its silhouette
-- A separated hero composition that keeps the artwork, title, and information from competing for the same space
-- **Syne** display typography, **Manrope** body typography, and Geist Mono for numerical data; all fonts are local and included in the offline export
-- Frosted panels, soft specular borders, neutral metallic glow, subtle texture/grid, an animated light field and energy paths
-- Quiet dragon floating, cursor parallax/tilt, hover zoom, and persistent tap/keyboard zoom
-- Pointer-following glass highlights, animated chart accents, and button sheen/press feedback
-- Slow idle edge reflections and breathing glass highlights across summary cards, news cards, context panels, landing-page features, calendar, alert rules, popovers and dialogs
-- A gently drifting bias arrow, sweeping meter highlights, an orbiting decorative confidence glint, and a trap-marker halo; all scores, segment proportions, marker positions and click targets stay fixed
-- Staggered utility-icon, status-dot, navigation and button idle effects; reduced motion disables every loop
-- Spacious news cards and score panels; explicit direction labels, including white bullish badges
-- Horizontal desktop navigation and a mobile drawer; the complete head-to-tail silhouette fits smaller screens
+1. Open the **[preview release](../../releases/tag/preview)** and download `Royal.exe`, or
+2. Open **Actions → build → latest run → Artifacts → `Royal-windows-x64`**.
 
-The dragon is AI-generated **2D artwork with CSS movement**, not a rigged 3D/WebGL model. The active asset is `public/images/dragon-flow.webp`; its original and transparent PNG are preserved alongside it. Previous artwork is not used by the app.
+It is a single self-contained executable (~1 MB). No .NET, no Electron, no installer, no runtime to install. Windows 10/11, x64.
 
-## Enter and exit animations
+## What works in this build
 
-The signal brief slides in, then **slides out with a fading blurred backdrop before it is unmounted**. All three dismissal paths — close button, clicking outside, and Escape — use the same presence lifecycle. Reopening cancels pending dismissal. Body scrolling stays locked throughout the exit, and focus is restored to the opening control.
+- **Native Windows app.** Plain Win32 window, per-monitor DPI aware, dark title bar, software renderer, 60 fps idle loop with a 12 ms frame budget.
+- **Design system.** Graphite surfaces, silver accents, Syne / Manrope / Geist Mono embedded in the binary, procedural vector icons, glass panels. Tokens live in one file (`src/theme.h`).
+- **Navigation shell.** Overview, Macros, Recorder, Assistant, Settings, plus in-app Manual and About. Ctrl+1…5 jumps between screens.
+- **Real interactions.** Working toggles, slider, segmented controls, navigation transitions, toast messages, hover and press states.
+- **Everything embedded.** Fonts and artwork are compiled into the exe (`tools/embed_assets.py`), so there are no external files to lose.
 
-Dialogs, the mobile drawer, filters, notifications, market selector, and toasts also have exit transitions. `src/usePresence.js` retains dismissed UI for the matching CSS duration and removes it immediately when motion is reduced.
+## Screens
 
-Both the app's persistent **Reduce Motion** setting and the OS preference disable animation. Motion preferences never hide content or change fixture scores.
+| Screen | Purpose |
+| --- | --- |
+| Overview | Session snapshot: active macros, runs, average loop, interruptions, next loop |
+| Macros | Your library: filter by type, search, arm or edit a recording |
+| Recorder | Start/stop a capture, collapse idle time and focus-pause options, live step list |
+| Assistant | Pick a recording, see proposed cleanup steps and apply them |
+| Settings | Input backend (native or AutoHotkey export), overlay, focus pause, playback speed, diagnostics |
+| Manual / About | How it works, changelog, version and the honest legal note |
 
-## Included functional UI
+| Macros | Recorder |
+| --- | --- |
+| ![](docs/screenshots/macros.png) | ![](docs/screenshots/recorder.png) |
 
-- Fixed NQ snapshot with selectable 1H/4H/1D fixture charts and a clearly labeled demo session
-- Market bias, confidence and trap-risk summaries
-- Search; bullish/bearish/neutral tabs; category/source/impact/risk filters; sorting
-- Story detail with rationale, evidence, reversal caution, and related tickers
-- Locally saved watchlist
-- Demo economic calendar with day selection, impact filtering and expandable explanations
-- Local alert-rule creation, threshold editing, pause/enable and delete controls; **no evaluation or delivery**
-- Compact-feed, motion and reset preferences
-- Slash or Ctrl/Cmd+K search; focus-trapped dialogs/drawer; Escape dismissal
+| Assistant | Settings |
+| --- | --- |
+| ![](docs/screenshots/assistant.png) | ![](docs/screenshots/settings.png) |
 
-Home is the default. `#radar`, `#watchlist`, `#calendar` and `#alerts` support direct initial navigation. Browser storage is used where available; opaque/sandboxed viewers fall back to session state.
+## What Royal is not
 
-## Files
+Royal is **not** a bot that plays games for you, reads game memory, or evades anti-cheat. It replays input *you* recorded, and the runtime is always visible and interruptible. Automating gameplay can violate a game's terms of service — use Royal only where you're allowed to. The full disclaimer is in the app under **About**.
 
-- `src/data.js` — all fictional records and chart fixtures
-- `src/App.jsx` — workspace components and UI state
-- `src/Home.jsx` — home and sculpture interaction
-- `src/usePresence.js` — exit lifecycle and OS motion preference
-- `src/styles.css` — shared spacious layout and responsive rules
-- `src/home.css` — cinematic hero and landing-page layout
-- `src/lumen.css` — glass, neutral light, typography and entry/exit motion
-- `src/idle.css` — silver palette and coordinated idle animations
+## Build from source
 
-## Offline standalone preview
+The UI is plain C (no framework) and cross-compiles to a single Windows executable with `zig cc`, so you can build it on Windows, macOS or Linux.
 
 ```bash
-npm run export:preview
+# 1. get zig (any 0.14+ release)
+pip install ziglang          # or download from ziglang.org
+
+# 2. regenerate the embedded asset pack (fonts + artwork)
+pip install pillow fonttools brotli
+python3 tools/embed_assets.py
+
+# 3. build
+./build.sh                   # -> build/Royal.exe   (build.bat on Windows)
 ```
 
-Creates `.artifacts/Royal-preview.html` inside the repository (ignored by Git). Scripts, CSS, favicon, fonts and dragon image are embedded; no server or network connection is needed. Saved state persists only for the current session in file viewers that disallow browser storage. The HTML snapshots and source ZIP uploaded at the repository root are historical exports, not build inputs.
+`build.sh debug` produces an unstripped build.
 
-## UI checks
+### Layout
+
+```
+src/
+  main.c            entry point + frame loop
+  platform.h        OS abstraction (window, events, framebuffer)
+  platform_win32.c  Win32 backend: DIB framebuffer, DPI, input
+  platform_linux.c  X11 backend for local previews (not shipped)
+  app.c/app.h       application state and navigation
+  draw.c/draw.h     software renderer: shapes, AA text, icons, bitmaps
+  ui.c/ui.h         widgets: buttons, toggles, sliders, tabs, badges
+  ui_shell.c        sidebar, top bar, content frame, toasts
+  ui_panels.c       every screen
+  assets.c          decodes the embedded font pack and artwork
+  asset_data.c      generated byte arrays (do not edit)
+  theme.c/theme.h   design tokens: colors, radii, type scale
+  zlib_impl.c       tiny inflate, so the exe has no dependencies
+  shot_linux.c      headless screenshot harness for Linux CI
+assets/
+  fonts/            source WOFF2 files (SIL OFL, licenses in assets/licenses)
+  images/           dragon artwork
+  royal.ico         app icon (also embedded in the exe)
+tools/
+  embed_assets.py   packs fonts + artwork into src/asset_data.c
+  screenshot.sh     renders every screen to .artifacts/shots
+vendors/stb/        stb_truetype / stb_image_write (public domain)
+```
+
+## Contributing to the look
+
+- Colors and radii: `src/theme.c`, tokens declared in `src/theme.h`.
+- Type scale: `g_type` in `src/theme.c`.
+- Screens: one function per screen in `src/ui_panels.c`.
+- Widgets: `src/ui.c`.
+
+Render every screen after a change and compare:
 
 ```bash
-npx playwright install --with-deps chromium
-npm test
+./tools/screenshot.sh && ls .artifacts/shots
 ```
 
-Twenty-eight end-to-end checks cover existing search/filter/sort/watchlist/calendar/alert/preferences workflows, Home/radar navigation, artwork loading, fonts/glass, pointer and keyboard interaction, phone tap zoom, motion preferences, responsive overflow at 320–1440 px, all three signal-brief dismissal paths, retained exit transitions, scroll unlocking and rapid reopening, the neutral gray palette, running idle decorations with unchanged scores, app/OS idle-motion suppression, Royal branding across workspace views, and retention of existing locally saved preferences.
+## Roadmap
 
-The original `pulse.*` browser-storage keys are retained so rebranding does not reset preferences at the existing address. A domain rename uses a different browser origin; local watchlists and preferences do not automatically transfer to the new address.
+- [x] **0.1.0** Native shell, design system, all screens, embedded assets, CI that ships the exe
+- [ ] **0.2.0** Real recorder: low-level mouse/keyboard hooks, step capture, timeline editing
+- [ ] **0.3.0** Runtime: replay loop, pause/resume hotkeys, focus guard, drift-free timing
+- [ ] **0.4.0** Library: persist macros to `%APPDATA%\Royal`, import/export, hotkey binding
+- [ ] **0.5.0** Assistant: deterministic cleanup passes (collapse clicks, merge waits, guard retries)
+- [ ] **0.6.0** AutoHotkey export: write a readable `.ahk` script per macro
+- [ ] **0.7.0** Vision checks: wait on a screen pixel/region instead of fixed delays
 
-## Future integrations
+## License
 
-Replace fixtures with normalized provider records, implement calibrated scoring on a backend, connect verified calendar data, and add authenticated accounts and alert delivery. Provider credentials must never be exposed in browser code.
-
-## Production deployment
-
-Verified production destination: **https://royal-nq.netlify.app**. The existing project was renamed from `pulse-nq` to `royal-nq`; its site ID is unchanged. The Royal branding is live: a public check on 2026-10-11 showed *Royal — NQ News Intelligence* and the generated `/version.json` reported commit `501af48` built by Netlify from `main`. Source code is kept in the private GitHub repository [`fixedlook/royal`](https://github.com/fixedlook/royal). Browser-delivered HTML/CSS/JavaScript is public, as with any client-side website.
-
-### Confirmed Netlify address rename
-
-The owner renamed the **existing** project to `royal-nq`. The new public URL has been checked, and `site_name`, `site_url`, and `admin_url` in `royal-deployment.json` now reflect it. Keep site ID `9342246b-151d-4175-bcc2-75667dfeeda9`; do not create another project. Historical deployment IDs, URLs, and publishing timestamps are preserved rather than treating the hostname rename as a new deploy. The separate `last_live_check` records whether Royal branding was visible.
-
-### Discord site-verification file
-
-Discord verifies site ownership by fetching `https://royal-nq.netlify.app/.well-known/discord`, which must return the single `dh=…` code. The source file is `public/.well-known/discord` and must stay named exactly `discord` — no `.txt` or other extension. Vite copies `public/` only into `dist/`, so the published directory `site/` receives nothing automatically: `scripts/build-site.mjs` explicitly copies `public/.well-known/` to `site/.well-known/` and fails the build if the source file is missing. `netlify.toml` keeps the `/.well-known/*` rewrite above the catch-all `/*` rule; the existing static file wins over non-forced redirect rules. `npm run test:build` covers this copy step.
-
-### Automatic updates from GitHub (recommended)
-
-The existing Netlify project is linked to this repository: Netlify reported checks and a bot comment on [release PR #1](https://github.com/fixedlook/royal/pull/1). That release preview was first blocked before compilation by **"Build failed: unrecognized Git contributor"** for GitHub account `fixedlook`; the owner linked that GitHub identity under **Manage Git contributors**, and production builds from `main` now succeed (confirmed 2026-10-11 through the deployed homepage and `/version.json`). Keep the source private; do not change the plan or add paid seats without explicit owner authorization. Updates need **no manual file uploads or shared access tokens** once the build succeeds.
-
-Expected settings in the **existing** [royal-nq project](https://app.netlify.com/projects/royal-nq), for reference (the GitHub link is already confirmed):
-
-1. Keep the GitHub repository `fixedlook/royal` linked under **Project configuration → Build & deploy → Continuous deployment**. Do not create a replacement Netlify project or reconnect merely because a build failed.
-2. Keep the project's configured production branch. **`main`** is the usual choice; if you already selected **`arena/5bc8dae5-royal`** for this session, that also works.
-3. Leave the base directory empty. Use build command **`npm run build:site`** and publish directory **`site`**. Node 24 and the build settings are already defined in `netlify.toml`.
-
-For requested changes, edit the React source, run `npm test` and `npm run build:site`, then commit and push **only** `arena/5bc8dae5-royal`. When Netlify deploys `main`, open and merge a pull request from that session branch to `main`; do not switch to or push directly to `main`, and do not delete the session branch. When Netlify deploys the session branch, its pushes deploy directly. This avoids making the owner repeat setup merely because changes were on a working branch. Confirm the completed Netlify deployment before reporting that an update is live; a successful push or PR merge alone is not deployment verification.
-
-The production build also generates `/version.json` with the app name, build timestamp, and Netlify's `COMMIT_REF` (or `null` for a local build). This public, non-secret file helps confirm the exact Git commit served by the existing site.
-
-The repository configuration does not establish the Netlify/GitHub link by itself. The previous session's temporary Netlify login is not present in this checkout. Netlify CLI's browser-approval login stores authorization in the environment that initiated it; it is not automatically shared across agent environments. At the latest check, this runtime could not reach the Netlify API, which also prevents starting that login flow here. Git-connected Netlify builds do not require sharing Netlify credentials with this runtime.
-
-### Direct CLI publishing (authorized environments only)
-
-- `npm run build:site` creates the standalone production directory `site/`.
-- `npm run deploy:site` rebuilds and publishes to the existing site ID when Netlify authorization and network access are available. It does not create a site or change the URL.
-- Use a Netlify CLI login outside the repository or a securely supplied `NETLIFY_AUTH_TOKEN`. An isolated login home can be selected with `NETLIFY_AUTH_HOME`. Never paste credentials into chat or commit them.
-- `netlify.toml` supplies route fallback, fresh-version caching, and basic response headers.
-- Non-secret site IDs, URLs, and the **last known** deployment snapshot are in `royal-deployment.json` at the repository root. These historical timestamps do not prove a new deployment occurred.
-- Generated previews and production output are ignored by Git; builds use current source, not the uploaded HTML snapshots or source ZIP.
-
-Hosting does not change the UI-only scope: market records, news, scores, and calendar values remain fictional fixtures.
+Code: MIT. Fonts: SIL OFL 1.1 (see `assets/licenses`). Icons: drawn in code. Dragon artwork is placeholder branding and should be replaced before a public release.

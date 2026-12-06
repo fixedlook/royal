@@ -1,0 +1,64 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install zig toolchain
+        run: |
+          pip install "ziglang>=0.14"
+          zig version
+
+      - name: Regenerate embedded assets
+        run: |
+          pip install pillow fonttools brotli
+          python3 tools/embed_assets.py
+
+      - name: Build Royal.exe
+        run: ZIG=zig ./build.sh
+
+      - name: Verify PE metadata
+        run: |
+          python3 - <<'PY'
+          import struct, pathlib
+          data = pathlib.Path("build/Royal.exe").read_bytes()
+          pe = struct.unpack_from("<I", data, 0x3c)[0]
+          assert data[pe:pe+4] == b"PE\0\0", "not a PE file"
+          machine = struct.unpack_from("<H", data, pe+4)[0]
+          subsystem = struct.unpack_from("<H", data, pe+24+68)[0]
+          assert machine == 0x8664, "not x86-64"
+          assert subsystem == 2, "not a GUI executable"
+          print(f"Royal.exe OK: {len(data)/1024:.0f} KB, x86-64, GUI subsystem")
+          PY
+
+      - name: Upload Royal.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: Royal-windows-x64
+          path: build/Royal.exe
+          if-no-files-found: error
+
+      - name: Attach exe to rolling pre-release
+        if: github.event_name == 'push' && github.ref_name != 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view preview >/dev/null 2>&1 || \
+            gh release create preview --prerelease \
+              --title "Royal preview" \
+              --notes "Latest build of the foundation branch. Download Royal.exe below." 
+          gh release upload preview build/Royal.exe#Royal.exe --clobber

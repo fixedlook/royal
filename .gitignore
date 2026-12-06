@@ -1,12 +1,21 @@
-node_modules/
+# Build artifacts
+build/
 dist/
-site/
-test-results/
-playwright-report/
-qa/
+*.exe
+*.pdb
+*.ilk
+
+# Python tooling cache
+__pycache__/
+*.pyc
+.venv/
+
+# Local previews/screenshots (regenerate with tools/screenshot.sh or CI)
 .artifacts/
-.cache/
-.netlify/
-.env
-.env.*
-!.env.example
+shots/
+
+# Editors/OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
