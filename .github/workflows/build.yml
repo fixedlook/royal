@@ -45,6 +45,12 @@ jobs:
           print(f"Royal.exe OK: {len(data)/1024:.0f} KB, x86-64, GUI subsystem")
           PY
 
+      # The updater unpacks the release archive itself. v0.3.7 installed the zip
+      # as if it were the exe, so this path is covered directly against the real
+      # build that ships.
+      - name: Test the updater's zip reader
+        run: ZIG=./tools/zig ./tools/test_zip_extract.sh
+
       - name: Upload Royal.exe
         uses: actions/upload-artifact@v4
         with:
@@ -121,6 +127,7 @@ jobs:
 
       - name: Check text legibility
         run: python3 tools/check_contrast.py
+
 
       - name: Build and run the interaction test
         run: |

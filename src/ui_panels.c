@@ -828,6 +828,12 @@ static void panel_about(DrawCtx *ctx, Rect c) {
         if (unm) {
             // Interval is meaningless here: this copy does not check at all.
             snprintf(detail, sizeof(detail), "%s", g_updater.status);
+        } else if (g_updater.last_result[0] && g_updater.state != UPDATE_READY &&
+                   g_updater.state != UPDATE_CHECKING) {
+            // A quirk worth stating plainly: an update that fails after the
+            // window closes leaves no trace the user can see, so report the
+            // previous attempt's outcome instead of only the current status.
+            snprintf(detail, sizeof(detail), "%s", g_updater.last_result);
         } else if (g_updater.installed) {
             snprintf(detail, sizeof(detail), "%s  ·  checks every %dh",
                      g_updater.status, g_updater.interval_hours);

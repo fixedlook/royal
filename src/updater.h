@@ -41,6 +41,10 @@ typedef struct {
     // first-class state now: no auto-checks, no auto-download, and the UI offers
     // to move you to the managed copy instead of erroring.
     bool running_managed;    // this process IS <managed>\Royal.exe
+    // Outcome of the previous update attempt, read from the helper's log at
+    // startup. Without it a failure that happens after the window closes is
+    // indistinguishable from the app simply quitting.
+    char last_result[160];
 } Updater;
 
 extern Updater g_updater;

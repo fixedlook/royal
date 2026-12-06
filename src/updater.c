@@ -23,6 +23,7 @@
 
 #include "updater.h"
 #include "version.h"
+#include "asset_pack.h"   // inflate_zlib, used by the zip reader below
 
 #pragma comment(lib, "winhttp.lib")
 
@@ -291,6 +292,144 @@ static bool is_pe(const u8 *data, size_t len) {
 }
 
 // ---------------------------------------------------------------------------
+// Minimal ZIP reader.
+//
+// The update asset is a zip containing Royal.exe. v0.3.7 shelled out to
+// `tar -xf` for this and the helper script then moved *the zip* into place as
+// Royal.exe -- the extracted binary was never used, so the swap "succeeded",
+// the relaunch failed, and the safety net rolled back. Every launch reoffered
+// the same update. Extracting here removes both the tar dependency (absent on
+// older Windows, and a different tar on BSD/macOS) and the script's chance to
+// mix up which file is the payload.
+//
+// Supports the two cases a GitHub release asset can be: a single stored or
+// deflated entry. Walks local file headers rather than the central directory so
+// a streamed/truncated download fails loudly instead of silently.
+// ---------------------------------------------------------------------------
+
+#define ZIP_MAX_ENTRY (64u * 1024u * 1024u)   // a ~1 MB exe; this is a sanity cap
+
+static u32 rd16(const u8 *p) { return (u32)p[0] | ((u32)p[1] << 8); }
+static u32 rd32(const u8 *p) {
+    return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
+}
+
+// Inflate a *raw* deflate stream (zip's format) by borrowing inflate_zlib: that
+// routine expects the zlib framing, and the zip payload is missing exactly its
+// two-byte header. Prepending a valid one is cheaper and far less risky than
+// forking a second inflater.
+static bool inflate_raw(const u8 *src, size_t srclen, u8 *dst, size_t *dstlen) {
+    u8 *wrap = (u8 *)malloc(srclen + 6);
+    if (!wrap) return false;
+    wrap[0] = 0x78;                 // deflate, 32K window
+    u32 flg = 0;
+    while ((((u32)wrap[0] << 8) | flg) % 31u) flg++;   // FCHECK
+    wrap[1] = (u8)flg;
+    memcpy(wrap + 2, src, srclen);
+    memset(wrap + 2 + srclen, 0, 4);                    // adler: skipped when 0
+    unsigned long out = (unsigned long)*dstlen;
+    int rc = inflate_zlib(wrap, (unsigned long)(srclen + 6), dst, &out);
+    free(wrap);
+    if (rc != 0) return false;
+    *dstlen = (size_t)out;
+    return true;
+}
+
+// Extracts the first entry that looks like an executable into `out_path`.
+// Returns false with `why` set so the UI can say something true.
+static bool zip_extract_exe(const char *zip_path, const char *out_path, char *why, size_t why_cap) {
+    FILE *f = fopen(zip_path, "rb");
+    if (!f) { snprintf(why, why_cap, "the download could not be opened"); return false; }
+    fseek(f, 0, SEEK_END);
+    long fsz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (fsz < 30) { fclose(f); snprintf(why, why_cap, "the download is empty"); return false; }
+
+    u8 *zip = (u8 *)malloc((size_t)fsz);
+    if (!zip) { fclose(f); snprintf(why, why_cap, "out of memory"); return false; }
+    size_t got = fread(zip, 1, (size_t)fsz, f);
+    fclose(f);
+    if (got != (size_t)fsz) { free(zip); snprintf(why, why_cap, "the download was truncated"); return false; }
+
+    // A bare exe is a legitimate payload too: accept it directly so a release
+    // that ships Royal.exe on its own keeps working.
+    if (is_pe(zip, (size_t)fsz)) {
+        FILE *o = fopen(out_path, "wb");
+        bool ok = o && fwrite(zip, 1, (size_t)fsz, o) == (size_t)fsz;
+        if (o) fclose(o);
+        free(zip);
+        if (!ok) snprintf(why, why_cap, "could not write the new build");
+        return ok;
+    }
+
+    size_t pos = 0;
+    while (pos + 30 <= (size_t)fsz) {
+        const u8 *h = zip + pos;
+        if (rd32(h) != 0x04034b50u) break;         // not a local file header: stop
+        u32 method  = rd16(h + 8);
+        u32 csize   = rd32(h + 18);
+        u32 usize   = rd32(h + 22);
+        u32 nlen    = rd16(h + 26);
+        u32 elen    = rd16(h + 28);
+        size_t data = pos + 30 + nlen + elen;
+        const char *name = (const char *)(h + 30);
+
+        // Data descriptor (bit 3): sizes are zero here and follow the payload.
+        // GitHub's assets are produced by zip with sizes filled in, but if this
+        // ever appears, refuse rather than guess.
+        if ((rd16(h + 6) & 0x0008u) && csize == 0) {
+            snprintf(why, why_cap, "the archive uses an unsupported layout");
+            free(zip);
+            return false;
+        }
+        if (data + csize > (size_t)fsz || usize > ZIP_MAX_ENTRY) {
+            snprintf(why, why_cap, "the archive is corrupt");
+            free(zip);
+            return false;
+        }
+
+        bool name_is_exe = nlen >= 4 &&
+            name[nlen - 4] == '.' &&
+            tolower((unsigned char)name[nlen - 3]) == 'e' &&
+            tolower((unsigned char)name[nlen - 2]) == 'x' &&
+            tolower((unsigned char)name[nlen - 1]) == 'e';
+        bool is_dir = nlen > 0 && name[nlen - 1] == '/';
+
+        if (name_is_exe && !is_dir) {
+            u8 *out = (u8 *)malloc(usize ? usize : 1);
+            if (!out) { snprintf(why, why_cap, "out of memory"); free(zip); return false; }
+
+            bool ok = false;
+            if (method == 0) {                          // stored
+                if (usize == csize) { memcpy(out, zip + data, usize); ok = true; }
+            } else if (method == 8) {                   // deflated
+                size_t outlen = usize;
+                ok = inflate_raw(zip + data, csize, out, &outlen) && outlen == usize;
+            }
+
+            if (ok && !is_pe(out, usize)) ok = false;
+            if (ok) {
+                FILE *o = fopen(out_path, "wb");
+                ok = o && fwrite(out, 1, usize, o) == usize;
+                if (o) fclose(o);
+                if (!ok) snprintf(why, why_cap, "could not write the new build");
+            } else {
+                snprintf(why, why_cap, "the exe inside the archive is not usable");
+            }
+            free(out);
+            free(zip);
+            return ok;
+        }
+
+        pos = data + csize;
+    }
+
+    free(zip);
+    snprintf(why, why_cap, "no exe found inside the download");
+    return false;
+}
+
+// ---------------------------------------------------------------------------
 // Worker thread
 // ---------------------------------------------------------------------------
 
@@ -392,22 +531,46 @@ static DWORD WINAPI worker(LPVOID param) {
         bool r3 = false;
         wchar_t nhost[256], npath[1024];
         if (http_get(&r2, &blob, &blen, &r3, nhost, npath, 1024) && blob) {
-            // Save it. Zip is stored as-is; the helper script unzips.
-            char out[MAX_PATH];
-            snprintf(out, sizeof(out), "%s.download", g_stage_exe);
-            FILE *f = fopen(out, "wb");
+            // Save the raw download, then unpack and verify it *here* rather
+            // than at restart. Doing this on the worker means a bad download
+            // fails while the user is still looking at the screen, with a
+            // message they can act on -- instead of closing the app and
+            // discovering the problem on the next launch.
+            char raw[MAX_PATH], stage[MAX_PATH];
+            snprintf(raw, sizeof(raw), "%s.download", g_stage_exe);
+            snprintf(stage, sizeof(stage), "%s", g_stage_exe);
+
+            bool wrote = false;
+            FILE *f = fopen(raw, "wb");
             if (f) {
-                fwrite(blob, 1, blen, f);
+                wrote = fwrite(blob, 1, blen, f) == blen;
                 fclose(f);
-                lstrcpynA(g_job.file, out, (int)sizeof(g_job.file));
+            }
+            free(blob);
+
+            if (!wrote) {
+                DeleteFileA(raw);
+                lstrcpynA(g_job.err, "Could not save the download", (int)sizeof(g_job.err));
+                g_job.done = true;
+                g_job.ok = false;
+                break;
+            }
+
+            // Produce a verified exe at the staging path. `.download` is only
+            // the transport; `stage` is what the swap script consumes.
+            DeleteFileA(stage);
+            char why[96] = "the download could not be verified";
+            if (zip_extract_exe(raw, stage, why, sizeof(why))) {
+                lstrcpynA(g_job.file, stage, (int)sizeof(g_job.file));
                 g_job.done = true;
                 g_job.ok = true;
             } else {
-                lstrcpynA(g_job.err, "Could not write the download", (int)sizeof(g_job.err));
+                DeleteFileA(stage);
+                lstrcpynA(g_job.err, why, (int)sizeof(g_job.err));
                 g_job.done = true;
                 g_job.ok = false;
             }
-            free(blob);
+            DeleteFileA(raw);
             break;
         }
         free(blob);
@@ -502,21 +665,57 @@ void updater_init(void) {
         g_updater.running_managed = _stricmp(self, managed) == 0;
     }
 
-    // Self-heal leftovers from an interrupted or failed swap. The old helper
-    // unpacked the archive straight into the install folder — on top of the
-    // live Royal.exe — so a failed swap could leave a truncated binary, a
-    // half-written .next, and a stale script behind.
+    // Clean up after an interrupted or failed swap. The old helper unpacked the
+    // archive straight into the install folder -- on top of the live Royal.exe --
+    // so a failed swap could leave a truncated binary, a half-written .next and a
+    // stale script behind.
+    //
+    // `Royal.exe.next` is deliberately NOT deleted here. It is a fully verified
+    // exe by the time it exists (the worker extracts and checks it before
+    // reporting READY), and this cleanup runs before preferences are loaded, so
+    // it used to destroy a staged update on the very next launch -- which is one
+    // of the ways "restart" appeared to do nothing. A stale .next is harmless:
+    // it is only ever consumed when an update is READY.
     {
         char junk[MAX_PATH];
         // A helper script must never survive to run again on its own.
         snprintf(junk, sizeof(junk), "%s\\royal-update.cmd", dir);
         DeleteFileA(junk);
-        snprintf(junk, sizeof(junk), "%s\\Royal.exe.next", dir);
-        DeleteFileA(junk);
+        // Transport file: only meaningful during a download in this process.
         snprintf(junk, sizeof(junk), "%s\\Royal.exe.next.download", dir);
         DeleteFileA(junk);
         snprintf(junk, sizeof(junk), "%s\\Royal.exe.bad", dir);
         DeleteFileA(junk);
+    }
+
+    // Read what the helper did last time. An update that fails *after* Royal
+    // closes is otherwise invisible: the window is gone, so the log file was
+    // the only record and nobody reads it. Surfacing it here is the difference
+    // between "it just closed" and "it closed and here is why".
+    g_updater.last_result[0] = 0;
+    {
+        char logp[MAX_PATH];
+        snprintf(logp, sizeof(logp), "%s\\royal-update.log", dir);
+        FILE *lf = fopen(logp, "rb");
+        if (lf) {
+            char buf[512];
+            size_t n = fread(buf, 1, sizeof(buf) - 1, lf);
+            fclose(lf);
+            buf[n] = 0;
+            if (strstr(buf, "UPDATE OK")) {
+                lstrcpynA(g_updater.last_result, "The last update installed successfully.",
+                          (int)sizeof(g_updater.last_result));
+            } else if (strstr(buf, "ROLLBACK")) {
+                lstrcpynA(g_updater.last_result,
+                          "The last update could not start, so the previous build was restored.",
+                          (int)sizeof(g_updater.last_result));
+            } else if (strstr(buf, "FAILED")) {
+                lstrcpynA(g_updater.last_result,
+                          "The last update could not be installed. Try checking again.",
+                          (int)sizeof(g_updater.last_result));
+            }
+            DeleteFileA(logp);
+        }
     }
 
     load_prefs();
@@ -572,21 +771,17 @@ bool updater_install_or_check(void) {
         // exactly the dead end the screenshot showed. Launching the managed copy
         // is the one action that actually resolves it, so do that.
         CreateDirectoryA(dir, NULL);
+        // bFailIfExists=FALSE means "overwrite if it is already there", which is
+        // what we want: the managed file is very likely an older build, and
+        // leaving it in place meant relaunching the version the user was trying
+        // to get rid of. If the copy fails the managed file is most likely
+        // locked -- i.e. already running -- so do not hand over to a build we
+        // could not refresh, and do not claim success.
         if (!CopyFileA(self, managed, FALSE)) {
-            // A copy already exists (possibly a stale or broken one from an
-            // earlier failed update). Try to replace it; if the file is locked
-            // we cannot copy over it, but it may still be runnable, and the
-            // updater will repair it from there. Either way, do not dead-end.
-            if (path_exists(managed)) {
-                if (!CopyFileA(self, managed, TRUE)) {
-                    snprintf(g_updater.status, sizeof(g_updater.status),
-                             "Starting the existing copy in %%LOCALAPPDATA%%\\Royal…");
-                }
-            } else {
-                g_updater.state = UPDATE_FAILED;
-                set_status("Could not copy Royal into %LOCALAPPDATA%\\Royal");
-                return false;
-            }
+            g_updater.state = UPDATE_FAILED;
+            set_status("Could not replace the copy in %LOCALAPPDATA%\\Royal. "
+                       "Close any other Royal window, then press again.");
+            return false;
         }
         snprintf(g_stage_exe, sizeof(g_stage_exe), "%s\\Royal.exe.next", dir);
         if (pref_path(pref, MAX_PATH)) {
@@ -706,15 +901,47 @@ static void install_staged(bool relaunch) {
         return;
     }
 
-    // Two files, deliberately: a helper that can fail loudly, and the extracted
-    // payload. The old script moved the download over Royal.exe and only then
-    // checked whether it was a usable binary — a truncated or redirected download
-    // would replace a working exe with garbage and delete every copy of the good
-    // one. This version stages, verifies, and keeps a .old backup that the
-    // launcher falls back to.
     char staged_exe[MAX_PATH];
     snprintf(staged_exe, sizeof(staged_exe), "%s\\Royal.exe.next", dir);
 
+    // The payload must already be a verified exe: the worker extracted it from
+    // the release archive and checked the PE header before reporting READY.
+    // Never re-derive that here, and never treat a download as installable.
+    if (!path_exists(staged_exe)) {
+        set_status("The downloaded update is missing. Press check again.");
+        g_updater.state = UPDATE_FAILED;
+        return;
+    }
+    {
+        WIN32_FILE_ATTRIBUTE_DATA fad;
+        if (!GetFileAttributesExA(staged_exe, GetFileExInfoStandard, &fad) ||
+            fad.nFileSizeLow < 100000u) {
+            DeleteFileA(staged_exe);
+            set_status("The downloaded update was not a usable build. Press check again.");
+            g_updater.state = UPDATE_FAILED;
+            return;
+        }
+        // A staged file now survives restarts, so it could belong to an older
+        // attempt. `.next` is written only by a successful download in this
+        // process, and every download deletes the previous one first, so a
+        // stale file can only exist if an install failed -- in which case the
+        // update is still the right one to install. Do NOT try to reason about
+        // which build is newer from timestamps: a backwards system clock or a
+        // future mtime would refuse a perfectly good update, which is exactly
+        // the kind of dead end this release exists to remove.
+    }
+
+    // The helper exists solely because Windows will not let a running exe
+    // replace itself: something has to outlive this process. Keep it that
+    // small. Everything it acts on is already verified, so it does one of two
+    // things and logs which.
+    //
+    // Previous versions had it shell out to `tar -xf` to unpack the zip. When
+    // that failed, the following size check was still satisfied by the *old*
+    // Royal.exe already sitting at that path, so the swap reported success
+    // having installed nothing -- and the rollback then restored the build the
+    // user was trying to leave. That is the "restart closes and nothing
+    // happens" loop.
     FILE *f = fopen(script, "wb");
     if (!f) {
         set_status("Could not write the update helper");
@@ -723,64 +950,48 @@ static void install_staged(bool relaunch) {
     }
 
     DWORD pid = GetCurrentProcessId();
-    char launch_line[512];
-    snprintf(launch_line, sizeof(launch_line), "start \"\" \"%s\"\r\n", managed);
 
-    // Built as an explicit sequence so every substitution is named and in order.
-    // The previous version packed 33 arguments into one format string; a single
-    // mismatched ordering would write a script that moved the wrong file.
     fprintf(f, "@echo off\r\n");
     fprintf(f, "setlocal\r\n");
     fprintf(f, "cd /d \"%s\"\r\n", dir);
     fprintf(f, "set LOG=\"%s\\royal-update.log\"\r\n", dir);
     fprintf(f, "echo Royal update helper starting > %%LOG%%\r\n");
-    // 1. wait for the process that launched us to exit
+
+    // 1. wait for this process to exit
     fprintf(f, ":wait\r\n");
-    fprintf(f, "tasklist /FI \"PID eq %lu\" 2>nul | find \"%lu\" >nul\r\n", (unsigned long)pid, (unsigned long)pid);
+    fprintf(f, "tasklist /FI \"PID eq %lu\" 2>nul | find \"%lu\" >nul\r\n",
+            (unsigned long)pid, (unsigned long)pid);
     fprintf(f, "if not errorlevel 1 (\r\n");
     fprintf(f, "  timeout /t 1 /nobreak >nul\r\n");
     fprintf(f, "  goto wait\r\n");
     fprintf(f, ")\r\n");
-    // 2. unpack the download into a staging name; never near the live binary
-    fprintf(f, "if exist \"%s\" del /f /q \"%s\" >nul 2>&1\r\n", staged_exe, staged_exe);
-    fprintf(f, "move /y \"%s\" \"%s\" >nul 2>&1\r\n", g_job.file, staged_exe);
+
+    // 2. the staged file must still be there and look like a build
     fprintf(f, "if not exist \"%s\" (\r\n", staged_exe);
-    fprintf(f, "  echo STAGE FAILED: download missing >> %%LOG%%\r\n");
-    fprintf(f, "  goto failed\r\n");
+    fprintf(f, "  echo FAILED: staged build is gone >> %%LOG%%\r\n");
+    fprintf(f, "  goto launch\r\n");
     fprintf(f, ")\r\n");
-    fprintf(f, "tar -xf \"%s\" -C \"%s\" >nul 2>&1\r\n", staged_exe, dir);
-    fprintf(f, "if not exist \"%s\" (\r\n", managed);
-    fprintf(f, "  echo STAGE FAILED: no Royal.exe inside the archive >> %%LOG%%\r\n");
-    fprintf(f, "  goto failed\r\n");
-    fprintf(f, ")\r\n");
-    // 3. refuse to install something that is not a plausible exe
-    fprintf(f, "for %%%%A in (\"%s\") do if %%%%~zA LSS 100000 (\r\n", managed);
-    fprintf(f, "  echo STAGE FAILED: extracted exe is too small >> %%LOG%%\r\n");
-    fprintf(f, "  goto failed\r\n");
-    fprintf(f, ")\r\n");
-    // 4. keep the working build, then swap
+
+    // 3. keep the current build, then swap the verified one into place
     fprintf(f, "if exist \"%s.old\" del /f /q \"%s.old\" >nul 2>&1\r\n", self, self);
     fprintf(f, "move /y \"%s\" \"%s.old\" >nul 2>&1\r\n", self, self);
     fprintf(f, "if not exist \"%s.old\" (\r\n", self);
-    fprintf(f, "  echo STAGE FAILED: could not back up the current build >> %%LOG%%\r\n");
-    fprintf(f, "  goto failed\r\n");
+    fprintf(f, "  echo FAILED: could not back up the current build >> %%LOG%%\r\n");
+    fprintf(f, "  goto launch\r\n");
     fprintf(f, ")\r\n");
-    fprintf(f, "move /y \"%s\" \"%s\" >nul 2>&1\r\n", managed, self);
-    fprintf(f, "if not exist \"%s\" goto failed\r\n", self);
-    fprintf(f, "echo UPDATE OK >> %%LOG%%\r\n");
-    fprintf(f, "goto launch\r\n");
-    fprintf(f, ":failed\r\n");
-    fprintf(f, "echo UPDATE FAILED >> %%LOG%%\r\n");
+    fprintf(f, "move /y \"%s\" \"%s\" >nul 2>&1\r\n", staged_exe, self);
     fprintf(f, "if not exist \"%s\" (\r\n", self);
-    fprintf(f, "  if exist \"%s.old\" move /y \"%s.old\" \"%s\" >nul 2>&1\r\n", self, self, self);
+    fprintf(f, "  echo FAILED: could not move the staged build into place >> %%LOG%%\r\n");
+    fprintf(f, "  move /y \"%s.old\" \"%s\" >nul 2>&1\r\n", self, self);
+    fprintf(f, "  goto launch\r\n");
     fprintf(f, ")\r\n");
+    fprintf(f, "echo UPDATE OK >> %%LOG%%\r\n");
+
+    // 4. relaunch. The new build starts; if it dies immediately the old one is
+    //    put back so the user is never left with an app that will not open.
     fprintf(f, ":launch\r\n");
-    fprintf(f, "del /f /q \"%s\" >nul 2>&1\r\n", staged_exe);
+    fprintf(f, "start \"\" \"%s\"\r\n", self);
     if (relaunch) {
-        fprintf(f, "start \"\" \"%s\"\r\n", self);
-        // Safety net: a replacement that dies within a few seconds is a broken
-        // build. Put the previous one back rather than leaving the user with an
-        // app that will not start.
         fprintf(f, "set ROYAL_PID=\r\n");
         fprintf(f, "for /f \"tokens=2 delims=,\" %%%%P in ('tasklist /FI \"IMAGENAME eq Royal.exe\" /FO CSV /NH 2^>nul ^| find \"Royal.exe\"') do set ROYAL_PID=%%%%~P\r\n");
         fprintf(f, "if defined ROYAL_PID (\r\n");
