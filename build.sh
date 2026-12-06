@@ -39,3 +39,9 @@ echo ">> compiling Royal ($MODE)"
 
 echo ">> done"
 ls -la build/Royal.exe
+
+# The manifest is the only thing that tells Windows the app is DPI-aware before
+# it starts. Without it the OS may stretch a 96-DPI surface to a scaled display,
+# which blurs text, borders and icons together -- and only above 100%, so it is
+# easy to miss. Verify it in the actual binary, not in the source.
+python3 tools/check_dpi_manifest.py build/Royal.exe
