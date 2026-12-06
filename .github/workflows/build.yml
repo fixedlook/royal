@@ -110,6 +110,7 @@ jobs:
             import -window root build/smoke.png
           fi
           identify build/smoke.png || true
+          echo "::notice title=capture::$(ls -la build/smoke.png | awk '{print $5" bytes"}')"
           kill $APP_PID 2>/dev/null || true
 
       - name: Check the window actually painted
@@ -138,15 +139,16 @@ jobs:
           wine = pathlib.Path("build/wine.log")
           if wine.exists():
               lines = wine.read_text(errors="replace").strip().splitlines()[-6:]
-              if lines:
-                  print("::notice title=wine-log::" + " | ".join(lines)[:900])
+              print("::notice title=wine-log::" + (" | ".join(lines)[:900] if lines else "empty"))
 
           windows = pathlib.Path("build/windows-after.txt")
           if windows.exists():
               keep = [l.strip() for l in windows.read_text().splitlines() if l.strip()][:8]
-              print("::notice title=x-windows::" + " | ".join(keep)[:900])
+              print("::notice title=x-windows::" + (" | ".join(keep)[:900] if keep else "none"))
 
-          raise SystemExit(0 if ok else 1)
+          print("::notice title=verdict::" + ("PASS" if ok else "FAIL"))
+          if not ok:
+              raise SystemExit(1)
           PY
 
       - uses: actions/upload-artifact@v4
