@@ -2,8 +2,8 @@
 #include <winver.h>
 
 1 VERSIONINFO
-FILEVERSION     0,4,2,0
-PRODUCTVERSION  0,4,2,0
+FILEVERSION     0,4,3,0
+PRODUCTVERSION  0,4,3,0
 FILEFLAGSMASK   0x3fL
 FILEFLAGS       0x0L
 FILEOS          VOS_NT_WINDOWS32
@@ -16,12 +16,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Royal"
             VALUE "FileDescription",  "Royal - macro suite for recorded loops"
-            VALUE "FileVersion",      "0.4.2.0"
+            VALUE "FileVersion",      "0.4.3.0"
             VALUE "InternalName",     "Royal"
             VALUE "LegalCopyright",   "MIT licensed. Fonts under SIL OFL 1.1."
             VALUE "OriginalFilename", "Royal.exe"
             VALUE "ProductName",      "Royal"
-            VALUE "ProductVersion",   "0.4.2"
+            VALUE "ProductVersion",   "0.4.3"
         END
     END
     BLOCK "VarFileInfo"

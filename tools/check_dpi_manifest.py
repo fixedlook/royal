@@ -130,10 +130,36 @@ def main() -> int:
               f"{'ok' if 'RT_MANIFEST' not in named else 'FAIL'}")
         ok &= "RT_MANIFEST" not in named
     if present:
+        # PARSE the manifest, do not grep it.
+        #
+        # A byte-presence check passed a manifest containing a double hyphen
+        # inside an XML comment. XML forbids that, the SxS loader rejects the
+        # whole manifest, and the exe then refuses to start with "side-by-side
+        # configuration is incorrect" -- the guard certified an app that could
+        # not launch at all. Only a real parse catches that class of error.
+        import xml.etree.ElementTree as ET
+        parsed = None
+        try:
+            parsed = ET.fromstring(xml.decode("utf-8"))
+            print(f"{'manifest is well-formed XML (SxS parses it)':<52} ok")
+        except Exception as exc:
+            print(f"{'manifest is well-formed XML (SxS parses it)':<52} FAIL")
+            print(f"    {exc}")
+            ok = False
         declared = b"PerMonitorV2" in xml or b"true/pm" in xml
         print(f"{'manifest declares per-monitor DPI awareness':<52} "
               f"{'ok' if declared else 'FAIL'}")
         ok &= declared
+        # Comments must not contain "--": ElementTree rejects it, but be explicit
+        # so the failure message names the actual cause.
+        import re as _re
+        bad_comment = False
+        for m in _re.finditer(r"<!--(.*?)-->", xml.decode("utf-8", "replace"), _re.S):
+            if "--" in m.group(1):
+                bad_comment = True
+        print(f"{'no illegal double hyphen inside comments':<52} "
+              f"{'ok' if not bad_comment else 'FAIL'}")
+        ok &= not bad_comment
 
     risky = {
         "GetDpiForWindow": "Windows 10 1607",

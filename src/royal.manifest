@@ -8,12 +8,17 @@
     it there is a window in which DWM treats the app as DPI-unaware, and the
     documented behaviour for an unaware process on a 125%/150% display is to
     render it into a 96-DPI surface and stretch the result. That is a resample
-    of the whole window -- text, 1px borders and icons all soften together,
-    which is exactly the reported look, and it is invisible at 100% where the
-    scale factor is 1.
+    of the whole window, so glyphs, 1px borders and icons all soften together.
+    It is also invisible at 100%, where the scale factor is 1.
 
     PerMonitorV2 also gives correct behaviour when the window is dragged to a
     second monitor with a different scale.
+
+    NOTE: no double hyphen may appear anywhere inside these comments. XML
+    forbids it, and the SxS loader rejects the whole manifest if it finds one,
+    which makes the exe fail to start with "side-by-side configuration is
+    incorrect" before any code runs. tools/check_dpi_manifest.py now parses this
+    file rather than merely grepping it, so that cannot ship again.
   -->
   <application xmlns="urn:schemas-microsoft-com:asm.v3">
     <windowsSettings>
@@ -21,16 +26,6 @@
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
     </windowsSettings>
   </application>
-
-  <!-- Windows 10/11: opt into the modern common controls so dialogs and the
-       title bar are themed rather than the classic Win95 look. -->
-  <dependency>
-    <dependentAssembly>
-      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls"
-                        version="6.0.0.0" processorArchitecture="*"
-                        publicKeyToken="6595b64144ccf1df" language="*"/>
-    </dependentAssembly>
-  </dependency>
 
   <!-- Declare Windows 10/11 support so version-gated APIs do not lie about the
        OS version. -->
