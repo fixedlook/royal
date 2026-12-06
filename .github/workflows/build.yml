@@ -106,6 +106,17 @@ jobs:
           import -window root build/smoke.png
           kill $APP_PID || true
           identify build/smoke.png
+          # A blank or single-colour window means the renderer never ran.
+          python3 - <<'PY'
+          from PIL import Image
+          im = Image.open("build/smoke.png").convert("RGB")
+          colors = im.getcolors(maxcolors=1 << 22) or []
+          unique = len(colors)
+          biggest = max((c for _, c in colors), default=(0, 0, 0))
+          print(f"{im.size} unique colours={unique} dominant={biggest}")
+          assert unique > 400, f"window looks blank ({unique} unique colours)"
+          assert biggest != (0, 0, 0) or unique > 1000, "window is all black"
+          PY
 
       - uses: actions/upload-artifact@v4
         if: always()
