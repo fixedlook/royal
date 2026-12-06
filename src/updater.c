@@ -808,6 +808,37 @@ bool updater_install_or_check(void) {
     bool running_managed = _stricmp(self, managed) == 0;
 
     if (!running_managed) {
+        // Running from Downloads/Desktop. Hand over to the managed copy.
+        //
+        // If a managed copy already exists, it is authoritative -- launch it and
+        // let IT decide whether it needs updating. Do not copy over it.
+        //
+        // The bug this replaces: the handover ran on every press regardless of
+        // whether one had already happened, so pressing "check for updates" in a
+        // stale Downloads build copied that stale build over the managed install,
+        // relaunched it, and quit. The window closed, the same old version came
+        // back, and nothing was ever downloaded -- the exact "closes but doesn't
+        // open the new one, still the old version" report. Bumping the version
+        // could not help while this was true.
+        //
+        // Not comparing timestamps or sizes here on purpose: a freshly downloaded
+        // file has a newer mtime than the managed copy no matter which build it
+        // is, so an age check would just reproduce the overwrite. The managed
+        // copy is the only one the helper can swap, so it is the only one worth
+        // running; a stale managed build will find the new release and update
+        // itself through the normal verified path.
+        if (path_exists(managed)) {
+            trace(dir, "handover: managed copy exists, relaunching it instead of overwriting");
+            HINSTANCE r2 = ShellExecuteA(NULL, "open", managed, NULL, NULL, SW_SHOWNORMAL);
+            if ((INT_PTR)r2 > 32) {
+                g_updater.state = UPDATE_UP_TO_DATE;
+                set_status("Restarting from the update folder\u2026");
+                PostQuitMessage(0);
+                return true;
+            }
+            trace(dir, "handover: could not relaunch managed copy, falling back to copy");
+        }
+
         // Copy ourselves to the managed location and hand over to that copy.
         // The old version copied, told the user to go find the other exe, and
         // left the window open on a build that could never update -- which is

@@ -159,6 +159,21 @@ def main() -> int:
           f"{'ok' if launches else 'FAIL'}")
     ok &= launches
 
+    # The handover must be idempotent. It used to copy the running (possibly
+    # stale) build over the managed copy on EVERY press, so pressing "check for
+    # updates" in an old Downloads build reset the managed install, relaunched
+    # it and quit: closes, same old version, nothing downloaded. The handover may
+    # only copy when there is no managed copy yet.
+    import re as _re3
+    hs = src[src.index("bool updater_install_or_check(void) {"):]
+    hs = hs[:hs.index("// Preferences are a tiny key=value file")] if "// Preferences are a tiny key=value file" in hs else hs
+    hand_code = _re3.sub(r"//[^\n]*", "", hs)
+    handover_guarded = "if (path_exists(managed))" in hand_code and \
+                       hand_code.index("if (path_exists(managed))") < hand_code.index("CopyFileA(self, managed")
+    print(f"{'handover never clobbers an existing install':<52} "
+          f"{'ok' if handover_guarded else 'FAIL'}")
+    ok &= handover_guarded
+
     print("\nupdater guards ok" if ok else "\nUPDATER GUARD FAILURES")
     return 0 if ok else 1
 
