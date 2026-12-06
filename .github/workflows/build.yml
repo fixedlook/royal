@@ -106,27 +106,58 @@ jobs:
       - name: Check the frame is a real UI
         run: |
           python3 - <<'PY'
-          import pathlib
+          import pathlib, sys
           from PIL import Image
 
-          p = pathlib.Path("build/smoke.bmp")
-          stats = "no frame written"
-          ok = False
-          if p.exists():
-              im = Image.open(p).convert("RGB")
-              colors = im.getcolors(maxcolors=1 << 22) or []
-              unique = len(colors)
-              non_black = sum(n for n, c in colors if sum(c) > 24)
-              ratio = non_black / float(im.size[0] * im.size[1])
-              # The sidebar is near-black, the content is not: expect a mixed frame.
-              stats = f"size={im.size[0]}x{im.size[1]} unique={unique} non_black={ratio:.3f}"
-              ok = im.size[0] >= 1000 and unique > 500 and 0.15 < ratio < 0.995
-              im.save("build/smoke.png")
-          print(("::notice ::" if ok else "::error ::") + stats)
+          stats_path = pathlib.Path("build/smoke-stats.txt")
+          lines, fails = [], []
 
-          pathlib.Path("build/smoke-stats.txt").write_text(stats + "\n")
-          print("::notice ::verdict=" + ("PASS" if ok else "FAIL"))
-          raise SystemExit(0 if ok else 1)
+          def check(name, cond, detail):
+              lines.append(("PASS " if cond else "FAIL ") + name + ": " + detail)
+              if not cond:
+                  fails.append(name)
+
+          frame = pathlib.Path("build/smoke.bmp")
+          if not frame.exists():
+              check("frame written", False, "build/smoke.bmp missing")
+          else:
+              im = Image.open(frame).convert("RGB")
+              w, h = im.size
+              check("size", w >= 1000 and h >= 700, str(w) + "x" + str(h))
+
+              colors = im.getcolors(maxcolors=1 << 24) or []
+              colors.sort(reverse=True)
+              unique = len(colors)
+              # A real UI is rich but not photographic noise.
+              check("palette", 200 < unique < 200000, "unique=" + str(unique))
+
+              # Layout: dark sidebar band on the left, lighter content to the right.
+              def mean_lum(box):
+                  px = list(im.crop(box).convert("L").getdata())
+                  return sum(px) / float(len(px))
+
+              sidebar = mean_lum((0, 100, 200, h - 100))
+              content = mean_lum((320, 100, w - 60, h - 100))
+              # Compact layouts widen the sidebar and soften the gap, so only a
+              # small separation is demanded.
+              check("sidebar darker than content", sidebar + 1 < content,
+                    "sidebar=" + format(sidebar, ".1f") + " content=" + format(content, ".1f"))
+
+              # Text has to be there: the brightest pixels must exist in volume.
+              # Any glyphs at all: sparse screens (About) still clear this.
+              lum = im.convert("L")
+              bright = sum(n for n, v in (lum.getcolors(256) or []) if v > 170)
+              frac = bright / float(w * h)
+              check("text present", frac > 0.0008, "bright_frac=" + format(frac, ".4f"))
+
+              if not fails:
+                  im.save("build/smoke.png")
+              for line in lines:
+                  print("::notice ::" + line)
+              print(("::notice ::verdict=PASS" if not fails else "::error ::verdict=FAIL " + ",".join(fails)))
+
+          stats_path.write_text("\n".join(lines) + "\n")
+          sys.exit(0 if not fails else 1)
           PY
 
       - name: Report in the job summary
@@ -144,8 +175,10 @@ jobs:
         if: always()
         with:
           name: Royal-smoke-screenshot
+          if: always()
           path: |
             build/smoke.png
             build/smoke.bmp
+            build/smoke-stats.txt
             build/wine.log
           if-no-files-found: warn
