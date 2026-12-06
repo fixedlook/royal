@@ -51,9 +51,15 @@ jobs:
           path: build/Royal.exe
           if-no-files-found: error
 
-      # Private repos cannot make public release assets, so this step only
+      - name: Package Royal.exe for download
+        run: |
+          mkdir -p dist
+          cp build/Royal.exe dist/Royal.exe
+          (cd dist && zip -9 -q ../build/Royal-windows-x64.zip Royal.exe)
+
+      # Private repos cannot serve public release assets, so this step only
       # applies once the repository is made public.
-      - name: Attach Royal.exe to the rolling preview release
+      - name: Attach Royal.zip to the rolling preview release
         if: github.event_name == 'push' && github.ref_name != 'main' && !github.event.repository.private
         env:
           GH_TOKEN: ${{ github.token }}
@@ -62,4 +68,4 @@ jobs:
             gh release create preview --prerelease \
               --title "Royal preview" \
               --notes "Latest build from the active branch."
-          gh release upload preview "build/Royal.exe#Royal.exe" --clobber
+          gh release upload preview "build/Royal-windows-x64.zip#Royal-windows-x64.zip" --clobber
