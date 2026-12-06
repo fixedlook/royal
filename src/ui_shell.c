@@ -98,8 +98,15 @@ static void draw_navbar(DrawCtx *ctx, Rect r, bool compact) {
     Rect mark = rect(lx, bar.y + (bar.h - 26.f) * 0.5f, 26.f, 26.f);
     draw_logo_mark_impl(ctx, mark, g_app.time);
     if (!compact) {
-        draw_text(ctx, FONT_DISPLAY_SM, "ROYAL", lx + 36.f, bar.y + bar.h * 0.5f - 13.f, g_theme.text[TEXT_PRIMARY]);
-        draw_text(ctx, FONT_MONO_SM, "MACRO SUITE", lx + 37.f, bar.y + bar.h * 0.5f + 2.f, g_theme.text[TEXT_FAINT]);
+        // Baseline of the wordmark sits one full display line above the
+        // subtitle's cap top. Hardcoded offsets collided once the type scale
+        // grew, so the gap is derived from the real metrics instead.
+        float mid_y = bar.y + bar.h * 0.5f;
+        float sub_y = mid_y + draw_font_line_height(FONT_MONO_SM) * 0.5f;
+        float word_y = sub_y - draw_font_line_height(FONT_MONO_SM)
+                       - draw_font_ascent(FONT_DISPLAY_SM) * 0.42f;
+        draw_text(ctx, FONT_DISPLAY_SM, "ROYAL", lx + 36.f, word_y, g_theme.text[TEXT_PRIMARY]);
+        draw_text(ctx, FONT_MONO_SM, "MACRO SUITE", lx + 37.f, sub_y, g_theme.text[TEXT_FAINT]);
     }
 
     // Centre nav items.

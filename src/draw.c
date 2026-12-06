@@ -630,6 +630,18 @@ void draw_vignette(DrawCtx *ctx, Rect r, Color center, Color edge) {
 #define STEM_DARKEN  0.55f
 #define TEXT_GAMMA   1.15f
 
+// Glyph supersampling. Layout is in logical pixels and glyphs are rasterised at
+// `raster_px`; a stem in Manrope is ~100/2000 em, which at 13.5px is 0.68px —
+// narrower than one device pixel, so the mask is inherently partial and the
+// stroke breaks into fragments. Rendering each glyph at SS x and box-filtering
+// down restores a smooth, correct stroke envelope: this is exactly what a
+// display scaled to 125%/150% does to the whole buffer, which is why the app
+// looked smoother to the user than the 1:1 capture does here.
+//
+// Only glyphs are supersampled. Shapes stay at 1:1 because they are already
+// analytically antialiased by their distance fields.
+#define GLYPH_SS 3
+
 static u8 g_cov_lut[256];
 static bool g_cov_lut_ready = false;
 
@@ -658,6 +670,11 @@ static u8 *ensure_mask(int needed) {
 
 static float scale_for(FontSlot *f) {
     return stbtt_ScaleForPixelHeight(&f->info, f->raster_px);
+}
+
+// Same mapping at `mult` times the size, for supersampled glyph rasterisation.
+static float scale_for_ss(FontSlot *f, float mult) {
+    return stbtt_ScaleForPixelHeight(&f->info, f->raster_px * mult);
 }
 
 float draw_font_line_height(int font) {
@@ -747,7 +764,11 @@ float draw_textn(DrawCtx *ctx, int font, const char *text, int n, float x, float
     const char *p = text, *end = text + n;
     u32 prev = 0;
     u32 color = color_to_u32(c);
-    ensure_mask((int)(f->raster_px * 2.f + 8.f) * (int)(f->raster_px * 2.f + 8.f) + 4);
+    // Supersampled glyph rasterisation state.
+    float ss = (float)GLYPH_SS;
+    float s_ss = scale_for_ss(f, ss);
+    float inv_ss = 1.f / ss;
+    ensure_mask((int)(f->raster_px * ss * 2.f + 8.f) * (int)(f->raster_px * ss * 2.f + 8.f) + 4);
     while (p < end && *p) {
         u32 cp;
         int step = utf8_next(p, &cp);
@@ -756,27 +777,47 @@ float draw_textn(DrawCtx *ctx, int font, const char *text, int n, float x, float
             pen += k;
         }
         int gx0, gy0, gx1, gy1;
-        stbtt_GetCodepointBitmapBox(&f->info, (int)cp, s, s, &gx0, &gy0, &gx1, &gy1);
+        stbtt_GetCodepointBitmapBox(&f->info, (int)cp, s_ss, s_ss, &gx0, &gy0, &gx1, &gy1);
         int gw = gx1 - gx0, gh = gy1 - gy0;
         if (gw > 0 && gh > 0) {
             int need = gw * gh;
             if (need > g_glyph_cap) ensure_mask(need);
-            stbtt_MakeCodepointBitmap(&f->info, g_glyph_mask, gw, gh, gw, s, s, (int)cp);
+            stbtt_MakeCodepointBitmap(&f->info, g_glyph_mask, gw, gh, gw, s_ss, s_ss, (int)cp);
             // gx0/gy0 are already in device pixels. Snap the glyph origin to whole
             // device pixels: stb already antialiased the outline at this exact
             // size, so sampling on the pixel grid keeps the coverage the rasteriser
             // intends. The old code nudged every glyph by a fractional amount and
             // approximated the resulting blur by spilling half the coverage into
             // the next column/row, which is what made text look soft and blotchy.
-            int px0 = (int)(pen + (float)gx0 + 0.5f);
-            int py0 = (int)(y + base_off + (float)gy0 + 0.5f);
-            for (int yy = 0; yy < gh; yy++) {
-                for (int xx = 0; xx < gw; xx++) {
-                    u8 m = g_glyph_mask[yy * gw + xx];
+            // Our supersampled mask is ss x larger; the pen is in device pixels.
+            // gx0 already encodes the left side bearing (stbtt reports the bitmap
+            // box relative to the pen origin), so add it as-is. Dropping the lsb
+            // was making each glyph start before the previous one finished.
+            int px0 = (int)(pen + (float)gx0 * inv_ss + 0.5f);
+            int py0 = (int)(y + base_off + (float)gy0 * inv_ss + 0.5f);
+            if (!g_cov_lut_ready) build_coverage_lut();
+            int dw = (gw + GLYPH_SS - 1) / GLYPH_SS;
+            int dh = (gh + GLYPH_SS - 1) / GLYPH_SS;
+            for (int dy = 0; dy < dh; dy++) {
+                for (int dx = 0; dx < dw; dx++) {
+                    // Box filter the ss x ss subsamples covering this device pixel.
+                    u32 acc = 0, n = 0;
+                    for (int sy = 0; sy < GLYPH_SS; sy++) {
+                        int yy = dy * GLYPH_SS + sy;
+                        if (yy >= gh) break;
+                        const u8 *row = g_glyph_mask + yy * gw;
+                        for (int sx = 0; sx < GLYPH_SS; sx++) {
+                            int xx = dx * GLYPH_SS + sx;
+                            if (xx >= gw) break;
+                            acc += row[xx];
+                            n++;
+                        }
+                    }
+                    if (!n || !acc) continue;
+                    u32 m = acc / n;
                     if (!m) continue;
-                    if (!g_cov_lut_ready) build_coverage_lut();
                     u32 cov = (u32)(g_cov_lut[m] * c.a / 255);
-                    mix_px(ctx, px0 + xx, py0 + yy, color, cov);
+                    if (cov) mix_px(ctx, px0 + dx, py0 + dy, color, cov);
                 }
             }
         }

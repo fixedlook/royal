@@ -254,8 +254,26 @@ Platform *platform_create(const PlatformConfig *cfg) {
     QueryPerformanceFrequency(&p->freq);
     QueryPerformanceCounter(&p->t0);
 
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HINSTANCE inst = GetModuleHandleW(NULL);
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+
+    // These three are Windows 10 1703+ exports. Calling them directly puts them
+    // in the static import table, and the loader then refuses to start the exe on
+    // anything older ("entry point not found") -- the README promises Windows 10
+    // without a build qualifier, so they must be resolved at runtime and degrade
+    // gracefully instead.
+    typedef BOOL (WINAPI *SetCtxFn)(void *);
+    typedef UINT (WINAPI *GetDpiFn)(void);
+    typedef BOOL (WINAPI *AdjRectDpiFn)(LPRECT, DWORD, BOOL, DWORD, UINT);
+    SetCtxFn p_set_ctx = NULL;
+    GetDpiFn p_get_dpi = NULL;
+    AdjRectDpiFn p_adj_dpi = NULL;
+    if (user32) {
+        p_set_ctx = (SetCtxFn)GetProcAddress(user32, "SetProcessDpiAwarenessContext");
+        p_get_dpi = (GetDpiFn)GetProcAddress(user32, "GetDpiForSystem");
+        p_adj_dpi = (AdjRectDpiFn)GetProcAddress(user32, "AdjustWindowRectExForDpi");
+    }
+    if (p_set_ctx) p_set_ctx((void *)DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     WNDCLASSEXW wc;
     memset(&wc, 0, sizeof(wc));
@@ -269,10 +287,38 @@ Platform *platform_create(const PlatformConfig *cfg) {
     wc.lpszClassName = L"RoyalWindow";
     RegisterClassExW(&wc);
 
+    // cfg->width/height are LOGICAL (the layout's own coordinate space). The
+    // window is created with physical pixels, so it must be scaled by the
+    // monitor DPI or the layout only fills part of it and every glyph is
+    // rendered at the smaller logical size: on a 150% display a 1440x900 logical
+    // layout was asking for a 1440x900 *physical* window, i.e. a 960x600 logical
+    // area, so 13.5px nav text really drew at 13.5px and its 0.68px stems broke
+    // into fragments. Scale the request and clamp it to the work area.
+    // Fall back to the GDI system DPI when the modern query is unavailable.
+    UINT dpi = 96;
+    if (p_get_dpi) {
+        dpi = p_get_dpi();
+    } else {
+        HDC sdc = GetDC(NULL);
+        if (sdc) { dpi = (UINT)GetDeviceCaps(sdc, LOGPIXELSY); ReleaseDC(NULL, sdc); }
+    }
+    if (dpi < 96) dpi = 96;
+    float dpi_scale = (float)dpi / 96.f;
+    if (dpi_scale < 1.f) dpi_scale = 1.f;
+
     int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
-    RECT wr = { 0, 0, cfg->width, cfg->height };
-    AdjustWindowRectEx(&wr, WS_OVERLAPPEDWINDOW, FALSE, 0);
+    int want_w = (int)(cfg->width * dpi_scale + 0.5f);
+    int want_h = (int)(cfg->height * dpi_scale + 0.5f);
+
+    RECT wr = { 0, 0, want_w, want_h };
+    if (p_adj_dpi) p_adj_dpi(&wr, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
+    else AdjustWindowRectEx(&wr, WS_OVERLAPPEDWINDOW, FALSE, 0);
     int ww = wr.right - wr.left, wh = wr.bottom - wr.top;
+
+    // Never open larger than the screen: on a 1366x768 laptop a 1440-logical
+    // window would hang off the edges. Shrink the *window*, not the layout.
+    if (ww > sw) ww = sw;
+    if (wh > sh) wh = sh;
 
     HWND hwnd = CreateWindowExW(0, L"RoyalWindow", L"Royal",
                                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,

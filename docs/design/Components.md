@@ -86,6 +86,24 @@ running when it is not.
 - **Slider** — 4 px track, gold fill, 6–8 px knob in `text_primary`.
 - **Segmented** — glass well, active segment a raised pane inside it.
 
+## Glyph rasterisation
+
+Every glyph is rasterised by stb_truetype at **3×** the target size and then
+box-filtered down to device pixels *before* the stem-darkening coverage LUT is
+applied. Two details matter:
+
+- **Downsample first, darken second.** Darkening the 1× mask amplifies whatever
+  fragmentation is already there; averaging 9 subsamples rebuilds a true coverage
+  value, so the LUT then pushes a coherent stroke darker instead of scattering
+  partial-alpha specks.
+- **Only glyphs are supersampled.** Panels, borders and icons are already drawn
+  from analytic distance fields, so they do not need it — and supersampling the
+  whole frame (tried first) made shapes *softer*, not text clearer.
+
+Layout stays in **logical** pixels. The pen advances by the 1× advance width, the
+supersampled mask is scaled back by `1/3`, and `stbtt`'s reported bitmap-box
+`x0` is added as-is because it already encodes the left side bearing.
+
 ## Related
 
 [[Color]] · [[Layout]] · [[Visual language]]

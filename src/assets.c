@@ -17,12 +17,19 @@ static const FontSlot k_font_slots[] = {
     { "SYNE_600",    FONT_DISPLAY_SM,  19.f },
     { "SYNE_700",    FONT_DISPLAY_LG,  34.f },
     { "SYNE_800",    FONT_DISPLAY_XL,  44.f },
-    { "MANROPE_400", FONT_BODY,        13.5f },
-    { "MANROPE_500", FONT_BODY_MED,    13.5f },
-    { "MANROPE_600", FONT_BODY_SEMI,   13.5f },
-    { "MANROPE_700", FONT_BODY_LG,     15.f },
-    { "MONO_400",    FONT_MONO,        12.f },
-    { "MONO_500",    FONT_MONO_MED,    12.f },
+    // Body text was 13.5px. Manrope's em is 2000 units, so at 13.5px one pixel
+    // covers 148 units and a 100-unit stem is 0.68px wide -- narrower than a
+    // pixel, which is why nav labels and captions broke into fragments. Even 15px
+    // only reaches 0.75px. Raising the body size is the only honest fix: a stem
+    // has to be about a pixel wide before any rasteriser can draw it as a stroke.
+    // 15.5px puts a stem at ~0.78px, and with the glyph supersampling in draw.c
+    // the stroke envelope is smooth rather than torn.
+    { "MANROPE_400", FONT_BODY,        15.5f },
+    { "MANROPE_500", FONT_BODY_MED,    15.5f },
+    { "MANROPE_600", FONT_BODY_SEMI,   15.5f },
+    { "MANROPE_700", FONT_BODY_LG,     16.5f },
+    { "MONO_400",    FONT_MONO,        13.f },
+    { "MONO_500",    FONT_MONO_MED,    13.f },
 };
 #define FONT_SLOT_COUNT ((int)(sizeof(k_font_slots) / sizeof(k_font_slots[0])))
 
@@ -52,8 +59,8 @@ bool assets_load(void) {
                            k_font_slots[i].px * g_ui_font_scale);
     }
     // Body large = Manrope 400 at 15px (same blob as FONT_BODY).
-    if (g_font_data[4]) draw_register_font(FONT_BODY_LG, g_font_data[4], 1, 15.f * g_ui_font_scale);
-    if (g_font_data[8]) draw_register_font(FONT_MONO_SM, g_font_data[8], 1, 10.5f * g_ui_font_scale);
+    if (g_font_data[4]) draw_register_font(FONT_BODY_LG, g_font_data[4], 1, 16.5f * g_ui_font_scale);
+    if (g_font_data[8]) draw_register_font(FONT_MONO_SM, g_font_data[8], 1, 11.5f * g_ui_font_scale);
 
     return true;
 }
