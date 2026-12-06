@@ -5,12 +5,11 @@ on:
   pull_request:
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   windows:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -21,7 +20,7 @@ jobs:
       - name: Install zig toolchain
         run: |
           pip install ziglang==0.17.1
-          zig version
+          python3 -m ziglang version
 
       - name: Regenerate embedded assets
         run: |
@@ -29,7 +28,7 @@ jobs:
           python3 tools/embed_assets.py
 
       - name: Build Royal.exe
-        run: ZIG=zig ./build.sh
+        run: ZIG=./tools/zig ./build.sh
 
       - name: Verify PE metadata
         run: |
@@ -52,13 +51,15 @@ jobs:
           path: build/Royal.exe
           if-no-files-found: error
 
-      - name: Attach exe to rolling pre-release
-        if: github.event_name == 'push' && github.ref_name != 'main'
+      # Private repos cannot make public release assets, so this step only
+      # applies once the repository is made public.
+      - name: Attach Royal.exe to the rolling preview release
+        if: github.event_name == 'push' && github.ref_name != 'main' && !github.event.repository.private
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view preview >/dev/null 2>&1 || \
             gh release create preview --prerelease \
               --title "Royal preview" \
-              --notes "Latest build of the foundation branch. Download Royal.exe below." 
-          gh release upload preview build/Royal.exe#Royal.exe --clobber
+              --notes "Latest build from the active branch."
+          gh release upload preview "build/Royal.exe#Royal.exe" --clobber
