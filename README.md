@@ -28,8 +28,9 @@ Royal.exe --screenshot frame.bmp --size 1440x900
 ## What works in this build
 
 - **Native Windows app.** Plain Win32 window, per-monitor DPI aware, dark title bar, software renderer, 60 fps idle loop with a 12 ms frame budget.
-- **Design system.** Graphite surfaces, silver accents, Syne / Manrope / Geist Mono embedded in the binary, procedural vector icons, glass panels. Tokens live in one file (`src/theme.h`).
-- **Navigation shell.** Overview, Macros, Recorder, Assistant, Settings, plus in-app Manual and About. Ctrl+1…5 jumps between screens.
+- **Design system.** Royal gold on a violet-black glass shell: ambient bloom behind every screen, translucent panes with a bright top edge, Syne / Manrope / Geist Mono embedded in the binary, procedural vector icons. Tokens live in one file (`src/theme.h`); the full spec lives in [`docs/design/`](docs/design/Home.md) as an Obsidian vault.
+- **Navigation shell.** Floating top nav with a gold active pill: Overview, Macros, Recorder, Assistant, Settings, plus in-app Manual and About. Ctrl+1…5 jumps between screens.
+- **Charts.** Sparkline, bar-row and progress-ring primitives drawn by the software renderer, used for session telemetry.
 - **Real interactions.** Working toggles, slider, segmented controls, navigation transitions, toast messages, hover and press states.
 - **Everything embedded.** Fonts and artwork are compiled into the exe (`tools/embed_assets.py`), so there are no external files to lose.
 
