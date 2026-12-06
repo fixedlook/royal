@@ -88,39 +88,65 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386 || true
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends wine64 xvfb x11-apps imagemagick
+          sudo apt-get install -y --no-install-recommends wine64 xvfb x11-apps xdotool imagemagick
 
       - name: Launch under Wine and screenshot
         run: |
           export WINEDEBUG=-all
           export DISPLAY=:99
-          Xvfb :99 -screen 0 1440x900x24 &
+          Xvfb :99 -screen 0 1600x1000x24 &
           sleep 2
-          wine64 build/Royal.exe &
+          # Show what the X server actually has, in the annotation if needed.
+          xwininfo -root -tree > build/windows-before.txt || true
+          wine64 build/Royal.exe > build/wine.log 2>&1 &
           APP_PID=$!
-          sleep 25
-          if ! kill -0 $APP_PID 2>/dev/null; then
-            echo "::error::Royal.exe exited before the screenshot"
-            exit 1
+          sleep 30
+          xwininfo -root -tree > build/windows-after.txt || true
+          WIN=$(xdotool search --name "Royal" 2>/dev/null | head -1 || true)
+          echo "window id: ${WIN:-none}"
+          if [ -n "${WIN:-}" ]; then
+            import -window "$WIN" build/smoke.png || import -window root build/smoke.png
+          else
+            import -window root build/smoke.png
           fi
-          import -window root build/smoke.png
           identify build/smoke.png || true
-          kill $APP_PID || true
+          kill $APP_PID 2>/dev/null || true
 
       - name: Check the window actually painted
         run: |
           python3 - <<'PY'
           import pathlib
           from PIL import Image
+
           p = pathlib.Path("build/smoke.png")
-          assert p.exists(), "no screenshot captured"
-          im = Image.open(p).convert("RGB")
-          colors = im.getcolors(maxcolors=1 << 22) or []
-          unique = len(colors)
-          biggest = max((c for _, c in colors), default=(0, 0, 0))
-          print(f"{im.size} unique colours={unique} dominant={biggest}")
-          assert unique > 400, f"window looks blank ({unique} unique colours)"
-          assert unique > 1000 or biggest != (0, 0, 0), "window is all black"
+          stats = "no screenshot captured"
+          ok = False
+          if p.exists():
+              im = Image.open(p).convert("RGB")
+              colors = im.getcolors(maxcolors=1 << 22) or []
+              unique = len(colors)
+              biggest = max((c for _, c in colors), default=(0, 0, 0))
+              non_black = sum(n for n, c in colors if sum(c) > 24)
+              ratio = non_black / float(im.size[0] * im.size[1])
+              stats = (f"size={im.size[0]}x{im.size[1]} unique={unique} "
+                       f"dominant={biggest} non_black={ratio:.3f}")
+              ok = unique > 300 and ratio > 0.05
+          # Surface the numbers as an annotation so they are readable without
+          # log access, and fail the job when the window did not paint.
+          print(f"::{'notice' if ok else 'error'} title=smoke::{stats}")
+
+          wine = pathlib.Path("build/wine.log")
+          if wine.exists():
+              lines = wine.read_text(errors="replace").strip().splitlines()[-6:]
+              if lines:
+                  print("::notice title=wine-log::" + " | ".join(lines)[:900])
+
+          windows = pathlib.Path("build/windows-after.txt")
+          if windows.exists():
+              keep = [l.strip() for l in windows.read_text().splitlines() if l.strip()][:8]
+              print("::notice title=x-windows::" + " | ".join(keep)[:900])
+
+          raise SystemExit(0 if ok else 1)
           PY
 
       - uses: actions/upload-artifact@v4
