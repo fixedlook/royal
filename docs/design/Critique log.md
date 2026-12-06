@@ -5,6 +5,64 @@ still unproven. This is the note to read before proposing a redesign.
 
 ---
 
+## 2025-12-06 · v0.3.0 — leftovers, versions and a self-updater
+
+**User feedback**
+
+> "i never told u to add the dragon, also can u upate it on github so it doesnt say
+> 0.1.0 but actually update that number and also can u make it so when u push a new
+> update on github it auto downloads and updates the app so i dont have to re
+> download 500 times"
+
+**What was wrong**
+
+1. **The dragon was invented.** It appeared in the hero and on About, and it was
+   baked into the binary as a 235 KB compressed image. It was never asked for, and
+   it was the single largest asset in the exe. Removed entirely — the hero and About
+   now use rings, a ghosted wordmark and light. The exe went from 1003 KB to 778 KB.
+2. **The version was a lie in four places.** `royal.rc` said 0.1.0.0, the About card
+   said `0.1.0-foundation`, the hero chip said `0.2`, and the release tag said
+   `preview`. Four independent literals, all wrong. Now `VERSION` is the only
+   place a number lives and everything else is generated from it.
+3. **Every update was a manual download.** Fixed with an in-app updater.
+
+**What changed**
+
+- `VERSION` + `tools/gen_version.py` → `src/version.h` and the Windows VERSIONINFO
+  block. CI runs it before compiling, so a pushed `VERSION` bump publishes the
+  matching release tag.
+- `src/updater.c`: GitHub releases API over WinHTTP on a worker thread; accepts only
+  `X.Y.Z`-shaped tags with a real asset; downloads beside the running exe; swaps via
+  a generated helper script. Opt-in, no elevation.
+- CI publishes versioned releases carrying both the zip and a bare `Royal.exe`.
+
+**Bugs caught before shipping**
+
+| Bug | Caught by | Fix |
+| --- | --- | --- |
+| Parser picked the `preview` tag (no dots check) | unit test on realistic payload | require `X.Y.Z` shape; skip non-version tags |
+| `.ZIP` uppercase extension missed | unit test | case-insensitive extension match |
+| Asset scan could steal a neighbouring release's URL | bounding each release block | block-scoped scan |
+| Bare exe uploaded as `Royal.exe.direct` | inspecting the live release | `gh path#label` renames the label, not the file — stage it as `release/Royal.exe` |
+
+That last one is worth remembering: the updater matches on the asset **filename**, so
+an upload that "looks right" in `gh release view` can still be invisible to it.
+
+**Verified**
+
+Parser and version-compare unit-tested on the host, then run against the real
+`releases` payload: selects `v0.3.0`, sees both assets, and correctly reports the
+running 0.3.0 as up to date.
+
+**Still unproven**
+
+- The swap has not been exercised by a real second version yet — it needs 0.3.1 to
+  confirm end to end.
+- No code signing, so SmartScreen will warn on first run. Add Authenticode before
+  distributing outside this repo.
+
+---
+
 ## 2025-12-06 · v0.2.0 build pass — what the renderer actually did wrong
 
 Written after rendering all nine screens headlessly and reviewing each one. These are
