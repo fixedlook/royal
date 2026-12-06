@@ -341,6 +341,21 @@ void draw_round_rect_ex(DrawCtx *ctx, Rect r, float radius, Color fill, Color bo
     r = rect(r.x * k, r.y * k, r.w * k, r.h * k);
     radius *= k;
     border_w *= k;
+    // Snap the stroke to whole device pixels.
+    //
+    // A 1-logical-px border becomes 1.25px at 125% and 1.5px at 150%. Analytic
+    // coverage then leaves the outer edge permanently semi-transparent -- at
+    // 150% the border is one solid column plus one 50%-alpha column -- and on a
+    // near-black background a half-alpha hairline reads as a grey smudge rather
+    // than a crisp 1px line. Rounding to a whole number of device pixels makes
+    // every hairline either fully on or fully off, which is what the eye reads
+    // as sharp. This never changes the layout: the stroke is only 0.25-0.5px
+    // different, and a border is not something anything else measures against.
+    {
+        float snap = floorf(border_w + 0.5f);
+        if (snap < 1.f) snap = 1.f;
+        border_w = snap;
+    }
     float rad = fminf(radius, fminf(r.w, r.h) * 0.5f);
     if (fill.a) {
         round_rect_fill_px(ctx, r, rad, fill);
@@ -881,6 +896,10 @@ float draw_textn(DrawCtx *ctx, int font, const char *text, int n, float x, float
     // Supersampled glyph rasterisation state.
     float ss = (float)GLYPH_SS;
     float s_ss = scale_for_ss(f, ss);
+    // Accumulated sub-pixel correction from snapping each glyph to the
+    // supersample grid. Folding it back in keeps the pen's true position, so
+    // snapping the rasterisation does not change the layout.
+    float last_phase = 0.f;
     float inv_ss = 1.f / ss;
     ensure_mask((int)(f->raster_px * ss * 2.f + 8.f) * (int)(f->raster_px * ss * 2.f + 8.f) + 4);
     while (p < end && *p) {
@@ -897,18 +916,29 @@ float draw_textn(DrawCtx *ctx, int font, const char *text, int n, float x, float
             int need = gw * gh;
             if (need > g_glyph_cap) ensure_mask(need);
             stbtt_MakeCodepointBitmap(&f->info, g_glyph_mask, gw, gh, gw, s_ss, s_ss, (int)cp);
-            // gx0/gy0 are already in device pixels. Snap the glyph origin to whole
-            // device pixels: stb already antialiased the outline at this exact
-            // size, so sampling on the pixel grid keeps the coverage the rasteriser
-            // intends. The old code nudged every glyph by a fractional amount and
-            // approximated the resulting blur by spilling half the coverage into
-            // the next column/row, which is what made text look soft and blotchy.
-            // Our supersampled mask is ss x larger; the pen is in device pixels.
-            // gx0 already encodes the left side bearing (stbtt reports the bitmap
-            // box relative to the pen origin), so add it as-is. Dropping the lsb
-            // was making each glyph start before the previous one finished.
-            int px0 = (int)(pen + (float)gx0 * inv_ss + 0.5f);
-            int py0 = (int)(y + base_off + (float)gy0 * inv_ss + 0.5f);
+            // Snap the glyph origin to the SUPERSAMPLE grid, not to a whole pixel.
+            //
+            // The mask is ss x larger than the final image, and the box filter
+            // below averages subsamples into cells starting at dx=0 -- it assumes
+            // subsample 0 is the top-left of a device pixel. That only holds when
+            // the glyph origin is an exact multiple of ss. It was being snapped to
+            // a whole *device* pixel instead (`(int)(pen + 0.5f)`), which leaves an
+            // arbitrary supersample phase: for a 1/3-phase origin the filter
+            // averages samples (1,2,3) of a pixel instead of (0,1,2), so the
+            // accumulated coverage shifts by a third of a pixel. The visible
+            // result is a stem that is slightly too wide and smeared across two
+            // columns, worst on small type where a stem is barely one pixel.
+            //
+            // Rounding the origin to a multiple of ss makes the filter phase
+            // correct by construction. The same rounding is applied to the
+            // advance below, so inter-glyph spacing is unchanged.
+            float ox = pen + (float)gx0 * inv_ss;
+            float oy = y + base_off + (float)gy0 * inv_ss;
+            float snapped_x = floorf(ox * (float)GLYPH_SS + 0.5f) * inv_ss;
+            float snapped_y = floorf(oy * (float)GLYPH_SS + 0.5f) * inv_ss;
+            last_phase = snapped_x - ox;
+            int px0 = (int)(snapped_x + 0.5f);
+            int py0 = (int)(snapped_y + 0.5f);
             ensure_coverage_lut(f->raster_px);
             int dw = (gw + GLYPH_SS - 1) / GLYPH_SS;
             int dh = (gh + GLYPH_SS - 1) / GLYPH_SS;
@@ -938,7 +968,7 @@ float draw_textn(DrawCtx *ctx, int font, const char *text, int n, float x, float
                 }
             }
         }
-        pen += glyph_advance_px(f, cp);
+        pen += glyph_advance_px(f, cp) + last_phase;
         prev = cp;
         p += step;
     }
