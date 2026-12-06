@@ -45,6 +45,13 @@ jobs:
           print(f"Royal.exe OK: {len(data)/1024:.0f} KB, x86-64, GUI subsystem")
           PY
 
+      # Without RT_MANIFEST the OS is free to treat the process as DPI-unaware
+      # and stretch a 96-DPI surface to the display, which blurs text, borders
+      # and icons -- but only above 100%, so it hides from anyone testing at
+      # 100%. build.sh already runs this; assert it in the log too.
+      - name: Verify DPI manifest
+        run: python3 tools/check_dpi_manifest.py build/Royal.exe
+
       # The updater unpacks the release archive itself. v0.3.7 installed the zip
       # as if it were the exe, so this path is covered directly against the real
       # build that ships.
