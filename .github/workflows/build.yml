@@ -20,7 +20,7 @@ jobs:
 
       - name: Install zig toolchain
         run: |
-          pip install "ziglang>=0.14"
+          pip install ziglang==0.17.1
           zig version
 
       - name: Regenerate embedded assets
