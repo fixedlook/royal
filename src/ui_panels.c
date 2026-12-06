@@ -690,8 +690,10 @@ static void panel_settings(DrawCtx *ctx, Rect c) {
 
         // Update state, right-hand side of the same card.
         float ux = rect_right(diag) - 176.f;
-        Color utone = g_updater.state == UPDATE_READY ? g_theme.accent
-                    : (g_updater.state == UPDATE_FAILED ? g_theme.danger : g_theme.text[TEXT_MUTED]);
+        bool unmanaged = g_updater.installed && !g_updater.running_managed;
+        Color utone = unmanaged ? g_theme.text[TEXT_SECONDARY]
+                    : (g_updater.state == UPDATE_READY ? g_theme.accent
+                    : (g_updater.state == UPDATE_FAILED ? g_theme.danger : g_theme.text[TEXT_MUTED]));
         draw_text(ctx, FONT_MONO_SM, "UPDATES", ux, diag.y + 34.f, g_theme.text[TEXT_FAINT]);
         draw_text_ellipsis(ctx, FONT_BODY_MED, updater_state_label(), ux, diag.y + 56.f, 120.f, utone);
         UiCtx uc = {0};
@@ -815,13 +817,18 @@ static void panel_about(DrawCtx *ctx, Rect c) {
 
         draw_text(ctx, FONT_MONO_SM, "UPDATES", up.x + 20.f, up.y + 16.f, g_theme.text[TEXT_FAINT]);
 
-        Color st = g_updater.state == UPDATE_FAILED ? g_theme.danger
+        bool unm = g_updater.installed && !g_updater.running_managed;
+        Color st = unm ? g_theme.text[TEXT_SECONDARY]
+                 : (g_updater.state == UPDATE_FAILED ? g_theme.danger
                  : (g_updater.state == UPDATE_READY ? g_theme.accent
-                 : (g_updater.state == UPDATE_UP_TO_DATE ? g_theme.ok : g_theme.text[TEXT_SECONDARY]));
+                 : (g_updater.state == UPDATE_UP_TO_DATE ? g_theme.ok : g_theme.text[TEXT_SECONDARY])));
         draw_text(ctx, FONT_BODY_MED, updater_state_label(), up.x + 20.f, up.y + 34.f, st);
 
         char detail[200];
-        if (g_updater.installed) {
+        if (unm) {
+            // Interval is meaningless here: this copy does not check at all.
+            snprintf(detail, sizeof(detail), "%s", g_updater.status);
+        } else if (g_updater.installed) {
             snprintf(detail, sizeof(detail), "%s  ·  checks every %dh",
                      g_updater.status, g_updater.interval_hours);
         } else {
@@ -854,25 +861,27 @@ static void panel_about(DrawCtx *ctx, Rect c) {
 
         // Secondary action: manual check / install / restart now.
         Rect btn = rect(up.x + 20.f, rect_bottom(up) - 46.f, 150.f, 32.f);
+        bool unmanaged = g_updater.installed && !g_updater.running_managed;
         const char *label = "Install for updates";
         ButtonStyle style = BTN_SECONDARY;
         IconId icon = ICON_DOWNLOAD;
-        if (g_updater.state == UPDATE_READY)      { label = "Restart now"; icon = ICON_PLAY; style = BTN_PRIMARY; }
+        if (unmanaged)                            { label = "Move to update folder"; icon = ICON_PLAY; style = BTN_PRIMARY; }
+        else if (g_updater.state == UPDATE_READY) { label = "Restart now"; icon = ICON_PLAY; style = BTN_PRIMARY; }
         else if (g_updater.state == UPDATE_CHECKING || g_updater.state == UPDATE_DOWNLOADING)
                                                  { label = "Checking…"; style = BTN_GHOST; }
         else if (g_updater.installed)             { label = "Check for updates"; }
         bool busy = g_updater.state == UPDATE_CHECKING || g_updater.state == UPDATE_DOWNLOADING;
         if (ui_button(&uc, UI_ID(), ctx, btn, label, style, icon) && !busy) {
-            if (g_updater.state == UPDATE_READY) updater_apply_and_relaunch();
+            if (g_updater.state == UPDATE_READY && !unmanaged) updater_apply_and_relaunch();
             else updater_install_or_check();
         }
 
-        if (g_updater.installed) {
-            const char *hint = g_updater.needs_relaunch
-                ? "Start Royal from %LOCALAPPDATA%\\Royal to receive updates."
-                : (g_updater.auto_apply
-                       ? "Updates install themselves when you close Royal."
-                       : "Royal will notify you, but will not restart on its own.");
+        // In the unmanaged case the button already says what to do and the line
+        // above explains why, so a further sentence next to it is just noise.
+        if (g_updater.installed && !unmanaged) {
+            const char *hint = g_updater.auto_apply
+                ? "Updates install themselves when you close Royal."
+                : "Royal will notify you, but will not restart on its own.";
             draw_text_ellipsis(ctx, FONT_BODY, hint,
                                up.x + 186.f, rect_bottom(up) - 36.f, up.w - 386.f,
                                g_theme.text[TEXT_FAINT]);

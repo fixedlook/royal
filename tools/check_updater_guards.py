@@ -27,8 +27,14 @@ CHECKS = [
      "if (ShellExecuteExA(&se)) {"),
     ("quit is gated on the relaunch argument",
      "if (relaunch) PostQuitMessage(0);"),
-    ("unmanaged install reports back instead of quitting",
-     "g_updater.needs_relaunch = true;"),
+    ("running_managed is tracked as its own state",
+     "g_updater.running_managed = _stricmp"),
+    ("an unmanaged copy never auto-checks",
+     "g_updater.installed && !g_updater.running_managed"),
+    ("an unmanaged copy never auto-applies",
+     "g_updater.auto_apply && g_updater.running_managed"),
+    ("unmanaged install hands over to the managed copy",
+     'ShellExecuteA(NULL, "open", managed'),
     ("previous build is kept as a backup",
      "could not back up the current build"),
     ("late failure restores the backup",
@@ -50,14 +56,24 @@ def main() -> int:
         print(f"{name:<52} {'ok' if hit else 'FAIL'}")
         ok &= hit
 
-    # The specific regression: quitting inside the unmanaged install branch.
+    # The install branch may quit, but only as a handover: the managed copy has
+    # to have been launched successfully first. Quitting before that check is
+    # what left the user with no window and no replacement.
     start = src.index("bool updater_install_or_check")
     end = src.index("void updater_check_async")
     branch = src[start:end]
-    bad = "PostQuitMessage" in branch or "ShellExecuteA" in branch
-    print(f"{'install path never quits the running window':<52} "
-          f"{'ok' if not bad else 'FAIL'}")
-    ok &= not bad
+    launch = branch.find('ShellExecuteA(NULL, "open", managed')
+    quit_at = branch.find("PostQuitMessage")
+    ordering_ok = launch >= 0 and quit_at > launch
+    print(f"{'handover quits only after the managed copy starts':<52} "
+          f"{'ok' if ordering_ok else 'FAIL'}")
+    ok &= ordering_ok
+
+    # A failed launch must not quit.
+    guard_ok = "if ((INT_PTR)r <= 32)" in branch
+    print(f"{'failed handover keeps the window open':<52} "
+          f"{'ok' if guard_ok else 'FAIL'}")
+    ok &= guard_ok
 
     print("\nupdater guards ok" if ok else "\nUPDATER GUARD FAILURES")
     return 0 if ok else 1

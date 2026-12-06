@@ -496,6 +496,12 @@ void updater_init(void) {
 
     snprintf(g_stage_exe, sizeof(g_stage_exe), "%s\\Royal.exe.next", dir);
 
+    {
+        char managed[MAX_PATH];
+        snprintf(managed, sizeof(managed), "%s\\Royal.exe", dir);
+        g_updater.running_managed = _stricmp(self, managed) == 0;
+    }
+
     // Self-heal leftovers from an interrupted or failed swap. The old helper
     // unpacked the archive straight into the install folder — on top of the
     // live Royal.exe — so a failed swap could leave a truncated binary, a
@@ -514,6 +520,16 @@ void updater_init(void) {
     }
 
     load_prefs();
+
+    if (g_updater.installed && !g_updater.running_managed) {
+        // Updates were configured by a different copy of the exe. This process
+        // cannot be replaced -- the helper only ever writes to the managed path,
+        // and it should not be shutting down a window the user is using -- so do
+        // not start a check that can only end in "Update failed".
+        g_updater.state = UPDATE_IDLE;
+        set_status("Run Royal from its update folder to receive updates");
+        return;
+    }
 
     if (g_updater.installed) {
         g_updater.state = UPDATE_CHECKING;
@@ -550,25 +566,48 @@ bool updater_install_or_check(void) {
     bool running_managed = _stricmp(self, managed) == 0;
 
     if (!running_managed) {
+        // Copy ourselves to the managed location and hand over to that copy.
+        // The old version copied, told the user to go find the other exe, and
+        // left the window open on a build that could never update -- which is
+        // exactly the dead end the screenshot showed. Launching the managed copy
+        // is the one action that actually resolves it, so do that.
         CreateDirectoryA(dir, NULL);
         if (!CopyFileA(self, managed, FALSE)) {
-            g_updater.state = UPDATE_FAILED;
-            set_status("Could not copy Royal into its update folder");
-            return false;
+            // A copy already exists (possibly a stale or broken one from an
+            // earlier failed update). Try to replace it; if the file is locked
+            // we cannot copy over it, but it may still be runnable, and the
+            // updater will repair it from there. Either way, do not dead-end.
+            if (path_exists(managed)) {
+                if (!CopyFileA(self, managed, TRUE)) {
+                    snprintf(g_updater.status, sizeof(g_updater.status),
+                             "Starting the existing copy in %%LOCALAPPDATA%%\\Royal…");
+                }
+            } else {
+                g_updater.state = UPDATE_FAILED;
+                set_status("Could not copy Royal into %LOCALAPPDATA%\\Royal");
+                return false;
+            }
         }
         snprintf(g_stage_exe, sizeof(g_stage_exe), "%s\\Royal.exe.next", dir);
-        if (!pref_path(pref, MAX_PATH)) return false;
-        FILE *f = fopen(pref, "wb");
-        if (f) { fputs("on\nauto=0\ninterval=6\n", f); fclose(f); }
+        if (pref_path(pref, MAX_PATH)) {
+            FILE *f = fopen(pref, "wb");
+            if (f) { fputs("on\nauto=0\ninterval=6\n", f); fclose(f); }
+        }
         g_updater.installed = true;
-        // This build is now the baseline. Report plainly and stay open.
+
+        HINSTANCE r = ShellExecuteA(NULL, "open", managed, NULL, NULL, SW_SHOWNORMAL);
+        if ((INT_PTR)r <= 32) {
+            g_updater.state = UPDATE_FAILED;
+            set_status("Royal is updated in place by the copy in %LOCALAPPDATA%\\Royal, "
+                       "but it could not be started");
+            return false;
+        }
+
+        // Hand over: quit so the managed copy owns the window. This is safe
+        // because we only reach here after the replacement process started.
         g_updater.state = UPDATE_UP_TO_DATE;
-        lstrcpynA(g_updater.status,
-                  "Ready. Updates land in %LOCALAPPDATA%\\Royal — launch Royal from there, "
-                  "or use the copy the updater starts for you.",
-                  (int)sizeof(g_updater.status));
-        g_updater.needs_relaunch = true;
-        start_worker();          // harmless: reports up-to-date for this version
+        set_status("Restarting from the update folder…");
+        PostQuitMessage(0);
         return true;
     }
 
@@ -593,7 +632,8 @@ static void install_staged(bool relaunch);
 
 void updater_tick(void) {
     // Periodic re-check so a long-running session still notices new builds.
-    if (g_updater.installed && g_updater.state != UPDATE_CHECKING &&
+    if (g_updater.installed && g_updater.running_managed &&
+        g_updater.state != UPDATE_CHECKING &&
         g_updater.state != UPDATE_DOWNLOADING && g_updater.state != UPDATE_READY) {
         g_updater.since_check += 0.016f;
         float interval = (float)g_updater.interval_hours * 3600.f;
@@ -628,7 +668,7 @@ void updater_tick(void) {
     // Endgame: with auto-apply on, the update installs itself rather than waiting
     // for a button. The swap only happens on a clean exit, so it can never
     // interrupt a recording or a running macro.
-    if (g_updater.auto_apply) {
+    if (g_updater.auto_apply && g_updater.running_managed) {
         snprintf(g_updater.status, sizeof(g_updater.status),
                  "Restarting to install %s…", g_job.tag);
         updater_apply_and_relaunch();
@@ -640,6 +680,7 @@ void updater_tick(void) {
 // while a build is staged.
 void updater_apply_on_exit(void) {
     if (!g_updater.installed || !g_updater.auto_apply) return;
+    if (!g_updater.running_managed) return;
     if (g_updater.state != UPDATE_READY || !g_job.file[0]) return;
     install_staged(false);
 }
@@ -782,6 +823,8 @@ void updater_apply_and_relaunch(void) {
 }
 
 const char *updater_state_label(void) {
+    // Running a copy the updater cannot replace is its own answer, not an error.
+    if (g_updater.installed && !g_updater.running_managed) return "Not in update folder";
     switch (g_updater.state) {
     case UPDATE_CHECKING:    return "Checking";
     case UPDATE_UP_TO_DATE:  return "Up to date";

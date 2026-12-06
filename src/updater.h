@@ -33,8 +33,14 @@ typedef struct {
     float progress;          // 0..1 while downloading
     char status[192];        // human-readable line for the UI
     bool relaunch_pending;   // reserved
-    bool needs_relaunch;     // installed while running an unmanaged copy: the user
-                             // should start Royal from %LOCALAPPDATA%\Royal
+    // "Updates are configured" and "this process is the file updates replace"
+    // are different questions. Tracking only the first meant the downloaded copy
+    // happily auto-checked, downloaded and staged updates it could never apply,
+    // then failed at the last moment with a message that just restated the
+    // problem. Running from anywhere other than the managed folder is a
+    // first-class state now: no auto-checks, no auto-download, and the UI offers
+    // to move you to the managed copy instead of erroring.
+    bool running_managed;    // this process IS <managed>\Royal.exe
 } Updater;
 
 extern Updater g_updater;
