@@ -8,6 +8,32 @@ static char g_tooltip[128];
 static float g_tooltip_x, g_tooltip_y;
 static int g_tooltip_frames;
 
+// ---------------------------------------------------------------------------
+// Cross-frame interaction state
+//
+// The previous design kept "was this pressed" in a UiCtx that callers created
+// with {0} on every frame, so the flag was always false by the time the mouse
+// came back up and NO widget could ever be clicked. Press memory has to outlive
+// a single frame, so widgets are addressed by a stable id and their state lives
+// here instead.
+// ---------------------------------------------------------------------------
+
+#define MAX_SLOTS 512
+
+static UiSlot g_slots[MAX_SLOTS];
+static int g_slot_count;
+
+UiSlot *ui_slot(int id) {
+    for (int i = 0; i < g_slot_count; i++) {
+        if (g_slots[i].id == id) return &g_slots[i];
+    }
+    if (g_slot_count >= MAX_SLOTS) return &g_slots[0];   // degrade, never crash
+    UiSlot *s = &g_slots[g_slot_count++];
+    s->id = id;
+    s->pressed = false;
+    return s;
+}
+
 void ui_begin(DrawCtx *ctx, float mx, float my, bool mouse_down, float wheel) {
     g_ctx = ctx;
     g_input.mx = mx;
@@ -24,13 +50,28 @@ void ui_end(void) {}
 
 static bool hover(Rect r) { return rect_contains(r, g_input.mx, g_input.my); }
 
-bool ui_button(UiCtx *c, DrawCtx *ctx, Rect r, const char *label, ButtonStyle style, IconId icon) {
+// The one click rule every widget uses:
+//   press must START inside the widget, and the release must also be inside it.
+UiSlot *ui_begin_interact(UiCtx *c, int id, Rect r, bool *hovered, bool *held) {
+    UiSlot *slot = ui_slot(id);
     bool hov = hover(r) && !c->disabled;
-    bool down = hov && g_input.mouse_down;
+    if (hov && g_input.mouse_down && !slot->pressed && !g_input.pressed) {
+        slot->pressed = true;
+        g_input.pressed = true;      // only the topmost widget takes the press
+    }
     bool clicked = false;
-    if (hov && !g_input.mouse_down && c->pressed) clicked = true;
-    if (hov && g_input.mouse_down) c->pressed = true;
-    if (!g_input.mouse_down) c->pressed = false;
+    if (!g_input.mouse_down) {
+        if (slot->pressed && hov && !c->disabled) clicked = true;
+        slot->pressed = false;
+    }
+    if (hovered) *hovered = hov;
+    if (held) *held = hov && g_input.mouse_down && slot->pressed;
+    return clicked ? slot : NULL;
+}
+
+bool ui_button(UiCtx *c, int id, DrawCtx *ctx, Rect r, const char *label, ButtonStyle style, IconId icon) {
+    bool hov = false, down = false;
+    bool clicked = ui_begin_interact(c, id, r, &hov, &down) != NULL;
 
     Color fill, border, text;
     switch (style) {
@@ -85,13 +126,9 @@ bool ui_button(UiCtx *c, DrawCtx *ctx, Rect r, const char *label, ButtonStyle st
     return clicked;
 }
 
-bool ui_icon_button(UiCtx *c, DrawCtx *ctx, Rect r, IconId icon, Color tone, const char *tooltip) {
-    bool hov = hover(r) && !c->disabled;
-    bool down = hov && g_input.mouse_down;
-    bool clicked = false;
-    if (hov && !g_input.mouse_down && c->pressed) clicked = true;
-    if (hov && g_input.mouse_down) c->pressed = true;
-    if (!g_input.mouse_down) c->pressed = false;
+bool ui_icon_button(UiCtx *c, int id, DrawCtx *ctx, Rect r, IconId icon, Color tone, const char *tooltip) {
+    bool hov = false, down = false;
+    bool clicked = ui_begin_interact(c, id, r, &hov, &down) != NULL;
     if (hov || down) {
         draw_round_rect(ctx, r, g_theme.radius_sm,
                         down ? rgba(255, 255, 255, 14) : rgba(255, 255, 255, 7));
@@ -108,13 +145,10 @@ bool ui_icon_button(UiCtx *c, DrawCtx *ctx, Rect r, IconId icon, Color tone, con
     return clicked;
 }
 
-bool ui_toggle(UiCtx *c, DrawCtx *ctx, Rect r, bool *value) {
-    (void)c;
-    bool hov = hover(rect_grow(r, 4.f));
-    bool clicked = false;
-    if (hov && !g_input.mouse_down && c->pressed) { clicked = true; }
-    if (hov && g_input.mouse_down) c->pressed = true;
-    if (!g_input.mouse_down) c->pressed = false;
+bool ui_toggle(UiCtx *c, int id, DrawCtx *ctx, Rect r, bool *value) {
+    bool hov = false;
+    // The toggle's hit area is slightly larger than its track.
+    bool clicked = ui_begin_interact(c, id, rect_grow(r, 6.f), &hov, NULL) != NULL;
     if (clicked) *value = !*value;
     float h = fminf(22.f, r.h);
     float w = 38.f;
@@ -128,13 +162,9 @@ bool ui_toggle(UiCtx *c, DrawCtx *ctx, Rect r, bool *value) {
     return clicked;
 }
 
-bool ui_nav_item(UiCtx *c, DrawCtx *ctx, Rect r, IconId icon, const char *label, bool selected, bool compact) {
-    (void)c;
-    bool hov = hover(r);
-    bool clicked = false;
-    if (hov && !g_input.mouse_down && c->pressed) clicked = true;
-    if (hov && g_input.mouse_down) c->pressed = true;
-    if (!g_input.mouse_down) c->pressed = false;
+bool ui_nav_item(UiCtx *c, int id, DrawCtx *ctx, Rect r, IconId icon, const char *label, bool selected, bool compact) {
+    bool hov = false;
+    bool clicked = ui_begin_interact(c, id, r, &hov, NULL) != NULL;
 
     if (selected) {
         // Gold pill, plus a solid underbar that bleeds past the pill's bottom edge.
@@ -156,13 +186,9 @@ bool ui_nav_item(UiCtx *c, DrawCtx *ctx, Rect r, IconId icon, const char *label,
     return clicked;
 }
 
-bool ui_tab(UiCtx *c, DrawCtx *ctx, Rect r, const char *label, bool selected) {
-    (void)c;
-    bool hov = hover(r);
-    bool clicked = false;
-    if (hov && !g_input.mouse_down && c->pressed) clicked = true;
-    if (hov && g_input.mouse_down) c->pressed = true;
-    if (!g_input.mouse_down) c->pressed = false;
+bool ui_tab(UiCtx *c, int id, DrawCtx *ctx, Rect r, const char *label, bool selected) {
+    bool hov = false;
+    bool clicked = ui_begin_interact(c, id, r, &hov, NULL) != NULL;
     if (selected) {
         draw_round_rect(ctx, rect(r.x + r.w * 0.2f, rect_bottom(r) - 2.f, r.w * 0.6f, 2.f),
                        1.f, g_theme.accent);
@@ -172,18 +198,15 @@ bool ui_tab(UiCtx *c, DrawCtx *ctx, Rect r, const char *label, bool selected) {
     return clicked;
 }
 
-bool ui_segmented(UiCtx *c, DrawCtx *ctx, Rect r, const char *const *labels, int count, int *selected) {
+bool ui_segmented(UiCtx *c, int id, DrawCtx *ctx, Rect r, const char *const *labels, int count, int *selected) {
     bool changed = false;
     if (count <= 0) return false;
     draw_round_rect(ctx, r, g_theme.radius_sm, g_theme.surface_lo);
     float seg = r.w / (float)count;
     for (int i = 0; i < count; i++) {
         Rect sr = rect(r.x + seg * i, r.y, seg, r.h);
-        bool hov = hover(sr);
-        bool click = false;
-        if (hov && !g_input.mouse_down && c->pressed && !c->disabled) click = true;
-        if (hov && g_input.mouse_down) c->pressed = true;
-        if (!g_input.mouse_down) c->pressed = false;
+        bool hov = false;
+        bool click = ui_begin_interact(c, id + i + 1, sr, &hov, NULL) != NULL;
         if (*selected == i) {
             Rect sel = rect_inset(sr, 2.f);
             draw_round_rect_ex(ctx, sel, g_theme.radius_sm - 1.f,
@@ -198,15 +221,23 @@ bool ui_segmented(UiCtx *c, DrawCtx *ctx, Rect r, const char *const *labels, int
     return changed;
 }
 
-void ui_slider(UiCtx *c, DrawCtx *ctx, Rect r, float *value, float minv, float maxv) {
+void ui_slider(UiCtx *c, int id, DrawCtx *ctx, Rect r, float *value, float minv, float maxv) {
+    UiSlot *slot = ui_slot(id);
     bool hov = hover(rect_grow(r, 6.f));
+    if (hov && g_input.mouse_down && !slot->pressed && !g_input.pressed) {
+        slot->pressed = true;
+        g_input.pressed = true;
+    }
     float t = (*value - minv) / (maxv - minv);
-    if ((hov || c->active) && g_input.mouse_down) {
-        c->active = true;
+    if (slot->pressed && g_input.mouse_down) {
         t = clampf((g_input.mx - r.x) / r.w, 0.f, 1.f);
         *value = minv + t * (maxv - minv);
+        c->active = true;
     }
-    if (!g_input.mouse_down) c->active = false;
+    if (!g_input.mouse_down) {
+        slot->pressed = false;
+        c->active = false;
+    }
     float cy = r.y + r.h * 0.5f;
     draw_round_rect(ctx, rect(r.x, cy - 2.f, r.w, 4.f), 2.f, rgba(255, 255, 255, 14));
     draw_round_rect(ctx, rect(r.x, cy - 2.f, r.w * t, 4.f), 2.f, g_theme.accent);

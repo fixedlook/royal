@@ -110,7 +110,7 @@ static void draw_navbar(DrawCtx *ctx, Rect r, bool compact) {
     float nx = bar.x + (bar.w - total) * 0.5f;
     for (int i = 0; i < NAV_COUNT; i++) {
         Rect ir = rect(nx + i * (item_w + 6.f), bar.y + (bar.h - item_h) * 0.5f, item_w, item_h);
-        if (ui_nav_item(&c, ctx, ir, g_nav[i].icon, g_nav[i].label,
+        if (ui_nav_item(&c, UI_ID_AT(100 + i), ctx, ir, g_nav[i].icon, g_nav[i].label,
                         g_app.view == g_nav[i].view, compact)) {
             app_navigate(g_nav[i].view);
         }
@@ -131,10 +131,10 @@ static void draw_navbar(DrawCtx *ctx, Rect r, bool compact) {
     rx -= 34.f;
 
     Rect ab = rect(rx - 32.f, bar.y + (bar.h - 32.f) * 0.5f, 32.f, 32.f);
-    if (ui_icon_button(&c, ctx, ab, ICON_INFO, g_theme.text[TEXT_MUTED], "About")) app_navigate(VIEW_ABOUT);
+    if (ui_icon_button(&c, UI_ID(), ctx, ab, ICON_INFO, g_theme.text[TEXT_MUTED], "About")) app_navigate(VIEW_ABOUT);
     rx -= 36.f;
     Rect hb = rect(rx - 32.f, bar.y + (bar.h - 32.f) * 0.5f, 32.f, 32.f);
-    if (ui_icon_button(&c, ctx, hb, ICON_BOOK, g_theme.text[TEXT_MUTED], "Manual")) app_navigate(VIEW_HELP);
+    if (ui_icon_button(&c, UI_ID(), ctx, hb, ICON_BOOK, g_theme.text[TEXT_MUTED], "Manual")) app_navigate(VIEW_HELP);
 }
 
 // ---------------------------------------------------------------------------

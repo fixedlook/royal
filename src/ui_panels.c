@@ -127,9 +127,9 @@ static void draw_hero(DrawCtx *ctx, Rect r) {
 
     UiCtx c = {0};
     Rect primary = rect(left, by, 178.f, 44.f);
-    if (ui_button(&c, ctx, primary, "Open recorder", BTN_PRIMARY, ICON_RECORD)) app_navigate(VIEW_RECORDER);
+    if (ui_button(&c, UI_ID(), ctx, primary, "Open recorder", BTN_PRIMARY, ICON_RECORD)) app_navigate(VIEW_RECORDER);
     Rect secondary = rect(left + 190.f, by, 166.f, 44.f);
-    if (ui_button(&c, ctx, secondary, "Browse macros", BTN_SECONDARY, ICON_GRID)) app_navigate(VIEW_MACROS);
+    if (ui_button(&c, UI_ID(), ctx, secondary, "Browse macros", BTN_SECONDARY, ICON_GRID)) app_navigate(VIEW_MACROS);
 
     draw_pop_clip(ctx);
 }
@@ -208,7 +208,7 @@ static void draw_next_up(DrawCtx *ctx, Rect r) {
 
     UiCtx c = {0};
     Rect run = rect(f.x + 16.f, rect_bottom(f) - 58.f, f.w - 32.f, 42.f);
-    if (ui_button(&c, ctx, run, g_app.engine_running ? "Stop loop" : "Arm and run",
+    if (ui_button(&c, UI_ID(), ctx, run, g_app.engine_running ? "Stop loop" : "Arm and run",
                   g_app.engine_running ? BTN_SECONDARY : BTN_PRIMARY,
                   g_app.engine_running ? ICON_STOP : ICON_PLAY)) {
         g_app.engine_running = !g_app.engine_running;
@@ -298,7 +298,7 @@ static void panel_macros(DrawCtx *ctx, Rect c) {
     static const char *const filters[] = { "All", "Simulator", "Tower defense", "Raid" };
     Rect seg = rect(c.x, y, fminf(420.f, c.w * 0.45f), 36.f);
     int sel = 0;
-    ui_segmented(&ui, ctx, seg, filters, 4, &sel);
+    ui_segmented(&ui, UI_ID(), ctx, seg, filters, 4, &sel);
 
     float sw = fminf(240.f, c.w * 0.26f);
     Rect search = rect(rect_right(c) - sw, y, sw, 36.f);
@@ -346,10 +346,10 @@ static void panel_macros(DrawCtx *ctx, Rect c) {
         Rect play = rect(rect_right(row) - 84.f, row.y + (row.h - 32.f) * 0.5f, 34.f, 32.f);
         Rect edit = rect(rect_right(row) - 46.f, row.y + (row.h - 32.f) * 0.5f, 34.f, 32.f);
         UiCtx uc = {0};
-        if (ui_icon_button(&uc, ctx, play, ICON_PLAY, g_theme.accent, "Arm loop")) {
+        if (ui_icon_button(&uc, UI_ID_AT(400 + i), ctx, play, ICON_PLAY, g_theme.accent, "Arm loop")) {
             app_toast("Armed from library (preview only for now)", g_theme.text[TEXT_SECONDARY]);
         }
-        if (ui_icon_button(&uc, ctx, edit, ICON_EDIT, g_theme.text[TEXT_SECONDARY], "Edit steps")) {
+        if (ui_icon_button(&uc, UI_ID_AT(420 + i), ctx, edit, ICON_EDIT, g_theme.text[TEXT_SECONDARY], "Edit steps")) {
             app_navigate(VIEW_RECORDER);
         }
         y += row_h;
@@ -410,7 +410,7 @@ static void panel_recorder(DrawCtx *ctx, Rect c) {
     draw_glass_pane(ctx, cap, g_theme.radius_lg, g_theme.glass, g_theme.glass_edge, g_theme.glass_hi);
 
     Rect rec = rect(cap.x + 24.f, cap.y + 24.f, 168.f, 44.f);
-    if (ui_button(&ui, ctx, rec, g_app.recording ? "Stop capture" : "Start recording",
+    if (ui_button(&ui, UI_ID(), ctx, rec, g_app.recording ? "Stop capture" : "Start recording",
                   g_app.recording ? BTN_DANGER : BTN_PRIMARY, g_app.recording ? ICON_STOP : ICON_RECORD)) {
         if (g_app.recording) {
             g_app.recording = false;
@@ -447,7 +447,7 @@ static void panel_recorder(DrawCtx *ctx, Rect c) {
         draw_text(ctx, FONT_BODY, rows[i].hint, tr.x, tr.y + 19.f, g_theme.text[TEXT_FAINT]);
         Rect tg = rect(rect_right(tr) - 38.f, tr.y + 6.f, 38.f, 22.f);
         UiCtx tc = {0};
-        ui_toggle(&tc, ctx, tg, rows[i].value);
+        ui_toggle(&tc, UI_ID_AT(200 + i), ctx, tg, rows[i].value);
         ry += 46.f;
     }
 
@@ -570,7 +570,7 @@ static void panel_assistant(DrawCtx *ctx, Rect c) {
         }
         Rect apply = rect(rect_right(card) - 106.f, mid - 16.f, 88.f, 32.f);
         UiCtx ac = {0};
-        if (ui_button(&ac, ctx, apply, "Apply", BTN_SECONDARY, ICON_CHECK)) {
+        if (ui_button(&ac, UI_ID_AT(300 + i), ctx, apply, "Apply", BTN_SECONDARY, ICON_CHECK)) {
             app_toast("Suggestion staged (engine lands next)", g_theme.ok);
         }
         sy += card_h + 10.f;
@@ -615,7 +615,7 @@ static void setting_row(DrawCtx *ctx, Rect r, const char *label, const char *hin
     draw_text(ctx, FONT_BODY, hint, r.x, r.y + 21.f, g_theme.text[TEXT_FAINT]);
     Rect tg = rect(rect_right(r) - 38.f, r.y + 6.f, 38.f, 22.f);
     UiCtx c = {0};
-    ui_toggle(&c, ctx, tg, value);
+    ui_toggle(&c, UI_ID(), ctx, tg, value);
 }
 
 static void panel_settings(DrawCtx *ctx, Rect c) {
@@ -649,7 +649,7 @@ static void panel_settings(DrawCtx *ctx, Rect c) {
     snprintf(buf, sizeof(buf), "%.2fx", g_app.setting_speed);
     draw_text_right(ctx, FONT_MONO_MED, buf, rect_right(rt) - 22.f, ry, g_theme.accent);
     Rect slider = rect(rt.x + 22.f, ry + 26.f, rt.w - 44.f, 18.f);
-    ui_slider(&ui, ctx, slider, &g_app.setting_speed, 0.5f, 2.f);
+    ui_slider(&ui, UI_ID(), ctx, slider, &g_app.setting_speed, 0.5f, 2.f);
 
     Rect be = rect(c.x + col_w + gap, y, col_w, card_h);
     draw_glass_pane(ctx, be, g_theme.radius_lg, g_theme.glass, g_theme.glass_edge, g_theme.glass_hi);
@@ -657,7 +657,7 @@ static void panel_settings(DrawCtx *ctx, Rect c) {
     static const char *const backends[] = { "Native SendInput", "AutoHotkey" };
     Rect seg = rect(be.x + 22.f, be.y + 52.f, be.w - 44.f, 36.f);
     int sel = g_app.setting_ahk_backend ? 1 : 0;
-    if (ui_segmented(&ui, ctx, seg, backends, 2, &sel)) {
+    if (ui_segmented(&ui, UI_ID(), ctx, seg, backends, 2, &sel)) {
         g_app.setting_ahk_backend = sel == 1;
     }
     draw_text_wrapped(ctx, FONT_BODY,
@@ -696,7 +696,7 @@ static void panel_settings(DrawCtx *ctx, Rect c) {
         draw_text_ellipsis(ctx, FONT_BODY_MED, updater_state_label(), ux, diag.y + 56.f, 120.f, utone);
         UiCtx uc = {0};
         Rect ub = rect(rect_right(diag) - 76.f, diag.y + 42.f, 52.f, 30.f);
-        if (ui_button(&uc, ctx, ub, g_updater.state == UPDATE_READY ? "Go" : "Sync",
+        if (ui_button(&uc, UI_ID(), ctx, ub, g_updater.state == UPDATE_READY ? "Go" : "Sync",
                       BTN_SECONDARY, g_updater.state == UPDATE_READY ? ICON_PLAY : ICON_DOWNLOAD)) {
             if (g_updater.state == UPDATE_READY) updater_apply_and_relaunch();
             else updater_install_or_check();
@@ -838,7 +838,7 @@ static void panel_about(DrawCtx *ctx, Rect c) {
         bool on = g_updater.installed && g_updater.auto_apply;
         Rect tg = rect(rect_right(up) - 66.f, up.y + 30.f, 40.f, 22.f);
         bool tw = on;
-        if (ui_toggle(&uc, ctx, tg, &tw) && tw != on) {
+        if (ui_toggle(&uc, UI_ID(), ctx, tg, &tw) && tw != on) {
             if (tw) {
                 // Turning it on registers the managed copy and starts checking.
                 if (!g_updater.installed) updater_install_or_check();
@@ -859,7 +859,7 @@ static void panel_about(DrawCtx *ctx, Rect c) {
         IconId icon = ICON_DOWNLOAD;
         if (g_updater.state == UPDATE_READY) { label = "Restart now"; icon = ICON_PLAY; style = BTN_PRIMARY; }
         else if (g_updater.installed)       { label = "Check for updates"; }
-        if (ui_button(&uc, ctx, btn, label, style, icon)) {
+        if (ui_button(&uc, UI_ID(), ctx, btn, label, style, icon)) {
             if (g_updater.state == UPDATE_READY) updater_apply_and_relaunch();
             else updater_install_or_check();
         }

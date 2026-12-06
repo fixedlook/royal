@@ -5,6 +5,71 @@ still unproven. This is the note to read before proposing a redesign.
 
 ---
 
+## 2025-12-06 · v0.3.2 — nothing was clickable
+
+**User report**
+
+> "i cant click on anything or any other tab like about etc"
+
+**Root cause**
+
+`UiCtx` was constructed fresh with `{0}` by every panel on every frame, and it
+carried the `pressed` flag that records "the mouse went down on this widget". The
+click rule was:
+
+```c
+if (hov && !g_input.mouse_down && c->pressed) clicked = true;   // never fired
+if (hov && g_input.mouse_down) c->pressed = true;               // reset next frame
+if (!g_input.mouse_down) c->pressed = false;
+```
+
+`c->pressed` was zeroed before the release frame could read it, so `clicked` was
+**always false**. Hover worked, because that only reads the live mouse position —
+which is exactly why the screenshots looked perfect. Every button, tab, toggle and
+slider in the app was inert.
+
+**Why the tests missed it**
+
+The screenshot harness renders one frame with `mouse_down = false`. A still image
+cannot express "press, then release". The visual review process was structurally
+incapable of catching this bug.
+
+**The fix**
+
+Press memory moved out of the per-frame struct into a persistent slot registry keyed
+by widget id:
+
+```c
+UiSlot *ui_begin_interact(UiCtx *c, int id, Rect r, bool *hovered, bool *held);
+```
+
+One rule for every widget: the press must start inside the widget and the release
+must also be inside it. `g_input.pressed` guarantees only the topmost widget takes a
+press, so overlapping elements cannot both fire.
+
+Widget ids come from `UI_ID()` (`__LINE__`-derived) for widgets drawn once per frame,
+and `UI_ID_AT(seed)` inside loops — a `__LINE__` id inside a loop would collapse all
+iterations into one slot.
+
+**The regression test**
+
+`src/interaction_test_linux.c` drives the real shell frame by frame through a
+simulated mouse: press, hold, release, with clicks landing on nav tabs, the About and
+Manual icons, a toggle (located by scanning for the gold track rather than hardcoding
+coordinates), empty space, and a drag that starts outside a widget.
+
+Proven to work: reintroducing the old code makes **7 of 11 assertions fail**;
+the fixed code passes all 11. It now runs in CI as the `interaction` job.
+
+**Lesson**
+
+> [!warning] A screenshot cannot verify interactivity.
+> Any claim that "the UI works" needs a test that presses something and checks the
+> resulting state. Rendering and responding are different properties and one test
+> cannot cover both.
+
+---
+
 ## 2025-12-06 · v0.3.0 — leftovers, versions and a self-updater
 
 **User feedback**
