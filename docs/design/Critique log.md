@@ -5,6 +5,85 @@ still unproven. This is the note to read before proposing a redesign.
 
 ---
 
+## 2025-12-06 · v0.3.8 — "it found it, restarted, and nothing updated"
+
+**Reported as** a sequence, not a screenshot: check for updates found one, the app
+said restart, restarting closed the window, the app was reopened by hand, and the
+same update was offered again -- twice, with nothing ever changing.
+
+**Root cause: three faults, stacked**
+
+The user-visible symptom ("it closes and nothing happens") was the *last* fault in
+the chain, and fixing any one of the first two alone would not have been enough.
+
+1. **The helper installed the archive, not the exe.** It moved the download to
+   `Royal.exe.next` (a zip), ran `tar -xf` over it into the install folder, then
+   checked `if not exist <dir>\Royal.exe` -- a condition that could never be false,
+   because that is the running app. It then moved *the zip* over the live binary.
+   `start` failed on a non-exe, the 4s watchdog saw the new process die, and rolled
+   back to the build the user was trying to leave. Silent by design: the log was
+   the only record.
+2. **A staged update was deleted on the next launch.** `updater_init()` cleaned up
+   `Royal.exe.next` *before* loading preferences, so restarting destroyed the very
+   payload it was about to install. That is why the download had to happen again
+   every time.
+3. **Failures after the window closes were invisible.** The helper logs to
+   `royal-update.log` and nothing reads it, so "it just closed" was all the user
+   could observe.
+
+**The fix**
+
+| fault | change |
+|---|---|
+| wrong file installed | worker unpacks **and verifies** at download time; READY now means a real PE is staged. `tar` removed entirely -- the inflate already in the binary does it |
+| stage deleted on boot | `.next` survives startup; only consumed when READY |
+| silent failure | startup reads the helper's log and the About card reports it |
+
+`zip_extract_exe()` walks local file headers, inflates the single deflate entry,
+and rejects anything that is not a PE. A bare `.exe` asset is accepted too, so
+either release shape works. The helper script is down to: wait for exit, back up,
+move, relaunch, roll back if it dies.
+
+**Rejected on the way**
+
+- A `CompareFileTime` "is this staler than the running build" guard. It looked
+  like a good idea for surviving `.next` files, but a backwards system clock or a
+  future mtime would refuse a valid update -- recreating exactly the dead end this
+  release removes. Trusting the staging protocol is the safer invariant.
+- Believing `CopyFileA(..., FALSE)` was the handover bug. I nearly shipped a
+  "fix" for it before reading the header: `bFailIfExists=FALSE` means *overwrite*,
+  so the copy was already behaving correctly. Verified instead of assumed.
+
+**Tests**
+
+The failure was in the install step, which cannot run in this harness, so it is
+now covered twice:
+
+- `tools/test_zip_extract.sh` extracts a release-shaped archive and asserts the
+  bytes are identical, accepts a bare exe, and rejects both junk and a corrupted
+  deflate stream. Runs in CI against the exe that ships.
+- `check_updater_guards.py` gained four invariants taken directly from these
+  bugs: the swap moves the staged exe, no external `tar`, downloads are unpacked
+  before READY, and startup does not delete a staged update. Each fails against
+  the v0.3.7 source.
+
+**Still unproven**
+
+- The full helper on real Windows: process-exit wait, the swap under a file lock,
+  and the rollback watchdog. The harness proves the file logic and the script's
+  control flow (no undefined labels, every failure path reaches `:launch`), not
+  Windows' behaviour.
+
+**Lesson**
+
+Two releases in a row I fixed the *reported* symptom rather than tracing what the
+code actually does with the file. The script "worked" -- it exited 0 and logged
+UPDATE OK -- while installing the wrong bytes. Exit codes are not evidence; the
+file that lands on disk is. Also: never stage an artifact in a location with a
+cleanup step that runs before the consumer.
+
+---
+
 ## 2025-12-06 · v0.3.7 — "ik im not crazy", about the nav labels
 
 **Reported as** a crop of the top nav, no annotation needed: "can u see how the text
