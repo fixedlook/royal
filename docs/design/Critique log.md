@@ -5,6 +5,94 @@ still unproven. This is the note to read before proposing a redesign.
 
 ---
 
+## 2025-12-06 · v0.3.7 — "ik im not crazy", about the nav labels
+
+**Reported as** a crop of the top nav, no annotation needed: "can u see how the text
+is low quality/pixelated". A second report after v0.3.5 had already claimed this was
+fixed. The user was right, and v0.3.5 had in fact made it worse.
+
+**Root cause**
+
+Not DPI, not brightness, not the wrong font. Arithmetic:
+
+```
+Manrope upem          = 2000 units
+body size             = 13.5 px
+=> 1 device pixel     = 148 units
+=> a ~100-unit stem   = 0.68 px
+```
+
+A stem narrower than a pixel cannot be drawn as a solid stroke by any rasteriser.
+It can only be represented as partial coverage, which is precisely the torn
+`-++=` / `-+*=.` fragmentation in the report. A full pixel would need ~20 px of
+body text, which is not a UI size — so the fix had to be filtering and size, not
+colour.
+
+v0.3.5 raised the text ramp and added stem darkening. Both act on *amplitude*, and
+amplitude was never the problem: brightening a fragmented stroke makes the
+fragments more visible. That is why a "fix" shipped and the complaint came back.
+
+**The fix**
+
+| lever | change | why |
+|---|---|---|
+| size | body 13.5 → **15.5** px, heading 15 → 16.5, mono 12 → 13, mono-sm 10.5 → 11.5 | 15.5 px puts a stem at ~0.78 px — the smallest size where a stroke can resolve |
+| glyph raster | **3× supersample, box-filter to device px, then darken** | averaging 9 subsamples rebuilds true coverage; the LUT then pushes a coherent stroke darker instead of scattering specks |
+
+Order matters in the second row. Darkening *before* the downsample amplifies the
+fragmentation it is supposed to hide.
+
+**What the measurements say**
+
+| | solid share of nav ink | longest continuous run |
+|---|---|---|
+| before (v0.3.6) | 8 % | — |
+| user's capture | 43 % | 16 px |
+| after (v0.3.7) | **56 %** | 14 px |
+
+The user's capture is smoother than the old build because their display scaling
+resamples the whole buffer; at 1:1 the old build was harsher than the grab. That
+asymmetry is why comparing my screenshot to theirs was misleading for two rounds.
+
+**Collateral found while verifying at the new scale**
+
+- Brand lockup had **zero** gap between "ROYAL" and "MACRO SUITE" (ink rows
+  34–46 and 47–54, adjacent). Spacing now derives from font metrics.
+- Window sizing used logical px at any DPI: a 1440-logical layout drew into a
+  1440-*physical* window, filling 63 % of it at 150 %. Now DPI-scaled + clamped.
+- `SetProcessDpiAwarenessContext` / `GetDpiForSystem` / `AdjustWindowRectExForDpi`
+  are Win10 1703+ exports. Called directly they land in the static import table
+  and the loader refuses to start the exe on anything older. Resolved at runtime
+  with GDI fallbacks.
+
+**Rejected on the way**
+
+- Whole-frame 4× supersampling: shapes got *softer* (hard-edge count fell, HF
+  energy moved the wrong way for the wrong reason). Only glyphs need it; panels
+  are already analytically antialiased.
+- Reading HF energy as a quality score. It rose after supersampling while the
+  envelope got smoother, so it is a proxy at best — pair it with crops.
+- "Nudge the row spacing" on the Assistant list. I measured the ink rows and the
+  original 19 px step already gave an 8 px gap; the change would have *tightened*
+  it to ~3 px. Reverted before committing.
+
+**Still unproven**
+
+- Rendering on a real 150 % panel, as opposed to the Linux harness' simulated
+  1.5×. The window-sizing fix is exactly the kind of thing that only shows up
+  on hardware.
+- Whether 15.5 px body copy is too large on a 1366×768 laptop. Compact mode was
+  checked and holds, but the judgement is aesthetic.
+
+**Lesson**
+
+"Crisper" is not a brightness setting. Before tuning the amplitude of a signal,
+check that the signal exists — here the stroke was 0.68 px wide and there was
+nothing to make crisp. And when a user says they are not crazy, measure their
+image instead of trusting that the last release fixed it.
+
+---
+
 ## 2025-12-06 · v0.3.6 — "Update failed", and no way out of it
 
 **Reported as** a screenshot: `UPDATES / Update failed` in red, the status line
@@ -125,6 +213,17 @@ path. Against the previous palette it reports `faint ... 2.71:1 FAIL`.
 Both defects were invisible to every check this project had, because none of them
 asked "can a person read this". Screenshots at 100% zoom flatter small text; the
 histograms did not.
+
+> [!warning] Superseded in part by v0.3.7
+> The coverage-ramp work above is still correct and still ships. But the conclusion
+> *"antialiasing more carefully cannot add missing ink"* was wrong, and it cost a
+> release. The 4× test failed because it supersampled the **whole frame** and then
+> darkened **before** downsampling — which amplifies fragmentation instead of
+> averaging it away. Glyph-only 3× supersampling, filtered down *before* the LUT,
+> does reconnect the strokes. More importantly, no amount of filtering fixes a
+> 0.68 px stem: the honest fix was to raise the body size to 15.5 px. Darkening a
+> sub-pixel stroke is treating the symptom.
+
 ---
 
 ## 2025-12-06 · v0.3.4 — "check for updates" killed the app
