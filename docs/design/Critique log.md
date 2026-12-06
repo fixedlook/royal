@@ -5,6 +5,73 @@ still unproven. This is the note to read before proposing a redesign.
 
 ---
 
+## 2025-12-06 · v0.3.5 — "the text is still pixelated"
+
+**User report, after the geometry fix shipped**
+
+> "the text is still pixelated"
+
+Correct, and unrelated to the DPI work. Fixing where pixels land does not fix how
+glyph coverage is turned into ink. Two faults, both measured.
+
+### The fonts have no hinting at all
+
+The bundled Manrope/Syne/Geist builds carry a `gasp` table (asking for
+grid-fitting up to 65535ppem) but **no `fpgm` and no `prep`** — there are no
+instructions for any rasteriser to run. So at 13.5px, stb renders the bare
+outline with no grid fitting.
+
+### Linear coverage makes small text mush
+
+Measured on our own body string at 13.5px:
+
+| | pixels at >=78% coverage | partial coverage |
+|---|---|---|
+| raw stb output | 21 | 319 |
+
+94% of the ink is partial coverage, so no stem ever reaches full intensity.
+That is precisely what "crunchy" looks like: strokes made of grey fragments.
+
+I tested 4x supersampling with a box filter as the obvious fix. It produced
+**13** solid pixels — slightly worse. The outline genuinely is thinner than a
+pixel at this size; antialiasing more carefully cannot add missing ink.
+
+The fix is stem darkening, which is what FreeType's light hinting and Skia's
+gamma tables do:
+
+```
+cov' = cov + 0.55 * cov * (1 - cov)   clipped to 1
+then gamma 1.15
+```
+
+Same string: 21 -> 58 solid pixels, +26% ink, no visible bolding. Gamma alone
+accounted for almost none of that (21 -> 20); the darkening term is the fix.
+
+### The colour ramp was below the legibility floor
+
+| tone | before | contrast | after | contrast |
+|---|---|---|---|---|
+| primary | #f6f3ea | 16.5:1 | unchanged | 16.5:1 |
+| secondary | #beb8a8 | 9.3:1 | #c6c0b0 | 10.1:1 |
+| muted | #8a8578 | 5.0:1 | #a8a292 | 7.2:1 |
+| faint | #5f5b52 | **2.7:1** | #8a8576 | 5.0:1 |
+
+`faint` at 2.7:1 is far under the 4.5:1 floor for body text. Any 13.5px label
+using it was unreadable no matter how good the rasterisation got.
+
+### What pins it now
+
+`tools/check_contrast.py` computes the WCAG ratios of all four text tones against
+the panel background and asserts the darkening lookup still exists in the glyph
+path. Against the previous palette it reports `faint ... 2.71:1 FAIL`.
+
+**Lesson**
+
+Both defects were invisible to every check this project had, because none of them
+asked "can a person read this". Screenshots at 100% zoom flatter small text; the
+histograms did not.
+---
+
 ## 2025-12-06 · v0.3.4 — "check for updates" killed the app
 
 **User report**
