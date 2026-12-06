@@ -5,6 +5,75 @@ still unproven. This is the note to read before proposing a redesign.
 
 ---
 
+## 2025-12-06 · v0.3.3 — "everything so low quality and pixelated"
+
+**User report**
+
+> "why is everything so low quality and pixelated, can u see it? or is it just my pc"
+
+It was not their PC. Four separate defects were stacking up, and only one of them
+was visible at 100% DPI on a Linux screenshot.
+
+### 1. The renderer mixed logical and physical pixels (the big one)
+
+Layout is authored in **logical** pixels. `main.c` correctly opened the window as
+`rect(0, 0, fb.width / fb.scale, fb.height / fb.scale)`. But `draw_rect` and
+friends never multiplied by `ctx->scale` — they treated logical coordinates as
+device pixels — while `draw_textn` *did* scale glyphs by `raster_px = px_size *
+scale`. Two spaces in one renderer.
+
+At 100% DPI both are 1.0, so every screenshot looked fine. On a scaled Windows
+display — 125%/150% is the default on most laptops — the entire UI drew at 1×
+inside a 1.5× buffer: content collapsed into the top-left third of the window,
+boxes and glyphs disagreed, and text overlapped itself. That is the "low quality,
+pixelated" the user was looking at.
+
+**Fix**: all primitives convert logical → device exactly once, at rasterisation
+(`sc(ctx)`). The clip stack is stored in device pixels. Text converts its origin
+and advances in device space, then returns a logical width.
+
+**How it is proven now**: `interaction_test_linux.c` renders the shell into a
+1.5× framebuffer and asserts ink reaches the bottom of the window. Reverting the
+conversion makes that assertion fail — verified by running it both ways.
+
+### 2. Text was double-scaled and smeared
+
+`draw_textn` rasterised glyphs at `raster_px`, then laid them out with
+`gx0 / raster_px * px_size` — a second scale — and approximated subpixel
+positioning by spilling half the coverage into the neighbouring pixel (`fx*0.5f`).
+Every glyph was landed on a fractional offset and blurred by a hack.
+
+**Fix**: lay out in device space, snap the origin to whole pixels, drop the spill.
+stb already antialiased the outline at that size; grid-snapping keeps that
+coverage instead of resampling it.
+
+### 3. Banding in the ambient bloom
+
+The old bloom was 26 stacked low-alpha rounded rects. On this palette their alphas
+quantise to 5–9 distinct values, which rendered as visible concentric bands and a
+hard seam across the backdrop. It was also so faint (alpha 18) that it mostly
+quantised away to nothing.
+
+**Fix**: per-pixel quadratic radial falloff, with a Bayer dither that is scaled by
+the *local gradient* and capped below the alpha being quantised. Both caps matter:
+a constant amplitude put 4×4 grain on the flat rim, and an uncapped amplitude
+turned a smooth alpha of ~3 into a visible checkerboard.
+
+### 4. The hero rings were a dashed chain
+
+`draw_arc_ring` chained 2.5° capsule line segments. Each segment clamped at its
+ends, so every joint left a dash, and overlapping ends double-blended into beads.
+
+**Fix**: per-pixel distance-to-circle with an angular window — one continuous,
+correctly antialiased stroke.
+
+**What is still unproven**
+
+The user's actual display scaling is unknown. The 150% path is now correct in the
+headless harness, but nobody has yet run the Windows binary on a scaled monitor.
+
+---
+
 ## 2025-12-06 · v0.3.2 — nothing was clickable
 
 **User report**

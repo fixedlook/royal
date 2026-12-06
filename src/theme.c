@@ -5,8 +5,8 @@
 const Theme g_theme = {
     .bg          = { 8, 7, 11, 255 },       // #08070b
     .bg_deep     = { 6, 5, 10, 255 },       // #06050a
-    .bloom_gold  = { 242, 193, 78, 18 },    // #f2c14e @ 7%
-    .bloom_cool  = { 44, 42, 94, 24 },      // #2c2a5e @ 9%
+    .bloom_gold  = { 242, 193, 78, 62 },    // #f2c14e — strong enough to survive quantisation
+    .bloom_cool  = { 58, 54, 128, 72 },     // cool counter-light, also lifted
 
     .glass       = { 27, 26, 32, 158 },     // #1b1a20 @ 62%
     .glass_hi    = { 255, 255, 255, 36 },   // top edge highlight

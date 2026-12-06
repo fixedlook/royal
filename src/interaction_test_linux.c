@@ -160,6 +160,32 @@ int main(void) {
     frame(700, 400, false);
     expect("nav bar shows a gold active pill", band_has_gold((int)bar_y, (int)(bar_y + bar_h), 0, W));
 
+    // --- DPI regression. The shell is authored in LOGICAL pixels while the
+    // framebuffer is PHYSICAL. Mixing the two spaces made the app draw at 1x
+    // inside a 1.5x buffer, so on any scaled Windows display (the default on
+    // most laptops) the whole window collapsed into the top-left third with
+    // overlapping text. Content must fill the framebuffer at every scale.
+    {
+        const int HW = (int)(W * 1.5f), HH = (int)(H * 1.5f);
+        u32 *big = (u32 *)calloc((size_t)HW * HH, 4);
+        DrawCtx c;
+        draw_set_framebuffer(&c, big, HW, HH, HW, 1.5f);
+        g_app.dpi = 1.5f;
+        g_app.mouse_x = -1.f; g_app.mouse_y = -1.f;
+        ui_begin(&c, -1.f, -1.f, false, 0.f);
+        shell_frame(&c, rect(0, 0, (float)W, (float)H));
+        ui_end();
+        // The activity pane sits bottom-left; at hi-dpi its ink must reach well
+        // below y = H (logical) => 1.5*H in device rows.
+        long lit = 0;
+        for (int y = HH - 90; y < HH - 20; y++)
+            for (int x = 0; x < HW; x++)
+                if (((big[(size_t)y * HW + x] >> 16) & 0xff) > 40) lit++;
+        expect("hi-dpi render reaches the bottom of the window", lit > 2000);
+        g_app.dpi = 1.f;
+        free(big);
+    }
+
     assets_free();
     free(g_pixels);
 

@@ -1,4 +1,6 @@
 #include "draw.h"
+#include <stdio.h>
+#include <stdlib.h>
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "../vendors/stb/stb_truetype.h"
@@ -49,10 +51,20 @@ void draw_set_framebuffer(DrawCtx *ctx, u32 *pixels, int w, int h, int stride, f
     }
 }
 
+// Layout (all of ui_shell/ui_panels) is authored in LOGICAL pixels: at 100% DPI
+// 1 logical == 1 physical. On a 125/150/200% display the framebuffer is larger
+// than the layout, so every primitive must multiply by ctx->scale exactly once,
+// at rasterisation time. Mixing the two spaces (rects physical, glyphs logical)
+// is what made the whole window render at 1/1.5 scale and overlap on hi-dpi.
+static inline float sc(const DrawCtx *ctx) { return ctx->scale; }
+
+// Clip stack is stored in PHYSICAL pixels so the inner loops never have to
+// convert; push converts from the logical rect the caller passes in.
 void draw_push_clip(DrawCtx *ctx, Rect r) {
     if (ctx->clip_depth >= MAX_CLIP) return;
+    float k = ctx->scale;
     Rect base = ctx->clip[ctx->clip_depth - 1];
-    Rect out = r;
+    Rect out = rect(r.x * k, r.y * k, r.w * k, r.h * k);
     float l = fmaxf(out.x, base.x), t = fmaxf(out.y, base.y);
     float rr = fminf(rect_right(out), rect_right(base)), bb = fminf(rect_bottom(out), rect_bottom(base));
     if (rr < l) rr = l;
@@ -76,6 +88,7 @@ static inline u32 blend(u32 dst, u32 src, u32 alpha) {
     if (sa == 255 && alpha == 255) return src;
     u32 a = (sa * alpha + 127) / 255;
     if (a == 0) return dst;
+
     u32 inv = 255 - a;
     u32 dr = (dst >> 16) & 0xff, dg = (dst >> 8) & 0xff, db = dst & 0xff;
     u32 sr = (src >> 16) & 0xff, sg = (src >> 8) & 0xff, sb = src & 0xff;
@@ -89,6 +102,30 @@ static inline u32 color_to_u32(Color c) {
     return ((u32)c.a << 24) | ((u32)c.r << 16) | ((u32)c.g << 8) | (u32)c.b;
 }
 
+// ---------------------------------------------------------------------------
+// Ordered dithering
+//
+// The palette is deliberately dark, so low-alpha gradients (the ambient bloom,
+// glass tints, shadows) collapse into a handful of distinct values and render as
+// visible bands. A 4x4 Bayer offset applied at blend time spreads that quantisation
+// into an even pattern, which reads as smooth. This is what makes a 6-value
+// gradient look continuous.
+// ---------------------------------------------------------------------------
+
+static const int k_bayer4[16] = {
+     0,  8,  2, 10,
+    12,  4, 14,  6,
+     3, 11,  1,  9,
+    15,  7, 13,  5,
+};
+
+// Returns the dither offset for a pixel, in the range [-amp, +amp].
+static inline int dither_offset(int x, int y, int amp) {
+    int v = k_bayer4[((y & 3) << 2) | (x & 3)];   // 0..15
+    // map 0..15 to -amp..+amp
+    return ((v * 2 - 15) * amp) / 15;
+}
+
 static inline Rect clip_of(DrawCtx *ctx) { return ctx->clip[ctx->clip_depth - 1]; }
 
 static inline void put_px(DrawCtx *ctx, int x, int y, u32 color) {
@@ -99,11 +136,20 @@ static inline void put_px(DrawCtx *ctx, int x, int y, u32 color) {
 }
 
 // Blend a solid color with coverage into one pixel.
+//
+// Faint coverage is where banding comes from: a 6-value gradient produces visible
+// steps if every pixel in a row rounds the same way. Offsetting the coverage by a
+// Bayer pattern makes adjacent pixels round differently, which the eye integrates
+// back into a smooth ramp.
 static inline void mix_px(DrawCtx *ctx, int x, int y, u32 color, u32 cov) {
     if (cov == 0) return;
     if (x < 0 || y < 0 || x >= ctx->w || y >= ctx->h) return;
     Rect cl = clip_of(ctx);
     if (x < cl.x || y < cl.y || x >= rect_right(cl) || y >= rect_bottom(cl)) return;
+    // NOTE: no blanket dither here. mix_px is used for every antialiased edge,
+    // including glyph masks, where an ordered 4x4 pattern is visible as crosshatch
+    // texture inside the letters. Only the large-area gradients dither (draw_bloom),
+    // and only where their ramp is steep.
     size_t i = (size_t)y * ctx->stride + x;
     ctx->pixels[i] = blend(ctx->pixels[i], color, cov);
 }
@@ -115,6 +161,8 @@ static inline void mix_px(DrawCtx *ctx, int x, int y, u32 color, u32 cov) {
 void draw_rect(DrawCtx *ctx, Rect r, Color c) {
     if (c.a == 0) return;
     if (r.w <= 0 || r.h <= 0) return;
+    float k = sc(ctx);
+    r = rect(r.x * k, r.y * k, r.w * k, r.h * k);
     u32 color = color_to_u32(c);
     int x0 = (int)floorf(r.x), y0 = (int)floorf(r.y);
     int x1 = (int)ceilf(rect_right(r)), y1 = (int)ceilf(rect_bottom(r));
@@ -155,6 +203,9 @@ static inline u32 round_rect_cov(float px, float py, Rect r, float rad) {
 
 void draw_round_rect(DrawCtx *ctx, Rect r, float radius, Color c) {
     if (c.a == 0 || r.w <= 0 || r.h <= 0) return;
+    float k = sc(ctx);
+    r = rect(r.x * k, r.y * k, r.w * k, r.h * k);
+    radius *= k;
     u32 color = color_to_u32(c);
     float rad = fminf(radius, fminf(r.w, r.h) * 0.5f);
     int x0 = (int)floorf(r.x) - 1, y0 = (int)floorf(r.y) - 1;
@@ -183,10 +234,36 @@ static inline float sd_round_rect(float px, float py, Rect r, float rad) {
     return sqrtf(ox * ox + oy * oy) + fminf(fmaxf(qx, qy), 0.f) - rad;
 }
 
+// Fills a rounded rect that is ALREADY in device pixels. Internal helper so
+// composite primitives (glass pane, bordered rect) never scale a rect twice.
+static void round_rect_fill_px(DrawCtx *ctx, Rect r, float rad, Color c) {
+    if (c.a == 0 || r.w <= 0 || r.h <= 0) return;
+    u32 color = color_to_u32(c);
+    int x0 = (int)floorf(r.x) - 1, y0 = (int)floorf(r.y) - 1;
+    int x1 = (int)ceilf(rect_right(r)) + 1, y1 = (int)ceilf(rect_bottom(r)) + 1;
+    Rect cl = clip_of(ctx);
+    x0 = imax(x0, (int)cl.x); y0 = imax(y0, (int)cl.y);
+    x1 = imin(x1, (int)ceilf(rect_right(cl))); y1 = imin(y1, (int)ceilf(rect_bottom(cl)));
+    x0 = imax(x0, 0); y0 = imax(y0, 0); x1 = imin(x1, ctx->w); y1 = imin(y1, ctx->h);
+    for (int y = y0; y < y1; y++) {
+        u32 *line = ctx->pixels + (size_t)y * ctx->stride;
+        for (int x = x0; x < x1; x++) {
+            u32 cov = round_rect_cov(x + 0.5f, y + 0.5f, r, rad);
+            if (!cov) continue;
+            if (cov == 255 && c.a == 255) line[x] = color;
+            else mix_px(ctx, x, y, color, cov);
+        }
+    }
+}
+
 void draw_round_rect_ex(DrawCtx *ctx, Rect r, float radius, Color fill, Color border, float border_w) {
+    float k = sc(ctx);
+    r = rect(r.x * k, r.y * k, r.w * k, r.h * k);
+    radius *= k;
+    border_w *= k;
     float rad = fminf(radius, fminf(r.w, r.h) * 0.5f);
     if (fill.a) {
-        draw_round_rect(ctx, r, rad, fill);
+        round_rect_fill_px(ctx, r, rad, fill);
     }
     if (border.a && border_w > 0.f) {
         u32 bc = color_to_u32(border);
@@ -212,6 +289,9 @@ void draw_round_rect_ex(DrawCtx *ctx, Rect r, float radius, Color fill, Color bo
 
 void draw_round_rect_shadow(DrawCtx *ctx, Rect r, float radius, float spread, Color c) {
     if (c.a == 0 || spread <= 0) return;
+    float k = sc(ctx);
+    r = rect(r.x * k, r.y * k, r.w * k, r.h * k);
+    radius *= k; spread *= k;
     Rect outer = rect_grow(r, spread);
     int x0 = (int)floorf(outer.x), y0 = (int)floorf(outer.y);
     int x1 = (int)ceilf(rect_right(outer)), y1 = (int)ceilf(rect_bottom(outer));
@@ -236,6 +316,9 @@ void draw_round_rect_shadow(DrawCtx *ctx, Rect r, float radius, float spread, Co
 
 void draw_round_rect_shadow_off(DrawCtx *ctx, Rect r, float radius, float spread, float dy, Color c) {
     if (c.a == 0 || spread <= 0.f) return;
+    float k = sc(ctx);
+    r = rect(r.x * k, r.y * k, r.w * k, r.h * k);
+    radius *= k; spread *= k; dy *= k;
     // Same falloff as draw_round_rect_shadow, but evaluates the SDF against the rect
     // shifted up by `dy` so the shadow pools below the pane.
     Rect src = rect(r.x, r.y - dy, r.w, r.h);
@@ -301,21 +384,57 @@ void draw_specular_sweep(DrawCtx *ctx, Rect r, float radius, Color tint) {
 }
 
 void draw_bloom(DrawCtx *ctx, float cx, float cy, float radius_x, float radius_y, Color c) {
-    // Radial falloff built from concentric ellipses — no per-pixel sqrt cost
-    // beyond what the software renderer already pays.
-    int steps = 26;
-    for (int i = steps; i >= 1; i--) {
-        float t = i / (float)steps;          // 1 = outer
-        float rx = radius_x * t;
-        float ry = radius_y * t;
-        u8 a = (u8)(c.a * (1.f - t) * (1.f - t) * 0.42f);
-        if (!a) continue;
-        Rect rr = rect(cx - rx, cy - ry, rx * 2.f, ry * 2.f);
-        draw_round_rect(ctx, rr, fminf(rx, ry), color_a(c, a));
+    { float k = sc(ctx); cx *= k; cy *= k; radius_x *= k; radius_y *= k; }
+    // A true radial falloff, dithered per pixel. The stacked-ellipse version only
+    // had ~6 usable alpha values on this palette, which rendered as hard bands
+    // across the backdrop. Computing the falloff per pixel costs a little more but
+    // is the difference between "ambient light" and "visible rings".
+    Rect cl = clip_of(ctx);
+    int x0 = imax((int)floorf(cx - radius_x), (int)cl.x);
+    int y0 = imax((int)floorf(cy - radius_y), (int)cl.y);
+    int x1 = imin((int)ceilf(cx + radius_x), (int)ceilf(rect_right(cl)));
+    int y1 = imin((int)ceilf(cy + radius_y), (int)ceilf(rect_bottom(cl)));
+    x0 = imax(x0, 0); y0 = imax(y0, 0);
+    x1 = imin(x1, ctx->w); y1 = imin(y1, ctx->h);
+    if (x1 <= x0 || y1 <= y0) return;
+
+    float inv_rx = 1.f / (radius_x > 0.f ? radius_x : 1.f);
+    float inv_ry = 1.f / (radius_y > 0.f ? radius_y : 1.f);
+    float falloff_peak = c.a / 255.f * 0.42f;
+
+    for (int y = y0; y < y1; y++) {
+        float dy = (y + 0.5f - cy) * inv_ry;
+        for (int x = x0; x < x1; x++) {
+            float dx = (x + 0.5f - cx) * inv_rx;
+            float d2 = dx * dx + dy * dy;
+            if (d2 >= 1.f) continue;
+
+            // Smooth quadratic falloff to the rim.
+            float f = 1.f - d2;
+            f = f * f * falloff_peak;
+
+            // Dither, but never harder than the value being quantised. Two
+            // constraints, both learned the hard way:
+            //   1. amplitude must follow the local gradient, or the flat outer
+            //      rim gets 4x4 Bayer noise that reads as film grain;
+            //   2. amplitude must stay below the alpha itself, or a patch with
+            //      alpha~3 gets flipped between 0 and 6 in a checkerboard and the
+            //      pattern becomes the most visible thing on screen.
+            float alpha = f * 255.f;
+            float grad = d2 * 2.f * falloff_peak * 255.f;   // |d(alpha)/d(-d2)|
+            int amp = (int)clampf(fminf(grad * 6.f, alpha * 0.5f), 0.f, 6.f);
+            int a = (int)alpha;
+            if (amp > 0) a += dither_offset(x, y, amp);
+            a = (int)clampf((float)a, 0.f, 255.f);
+            if (a <= 0) continue;
+            ctx->pixels[(size_t)y * ctx->stride + x] =
+                blend(ctx->pixels[(size_t)y * ctx->stride + x], color_to_u32(c), (u32)a);
+        }
     }
 }
 
 void draw_sparkline(DrawCtx *ctx, Rect r, const float *pts, int n, Color stroke, Color fill) {
+    { float k = sc(ctx); r = rect(r.x * k, r.y * k, r.w * k, r.h * k); }
     if (n < 2) return;
     float step = r.w / (float)(n - 1);
     #define SP_X(i) (r.x + step * (float)(i))
@@ -342,6 +461,7 @@ void draw_sparkline(DrawCtx *ctx, Rect r, const float *pts, int n, Color stroke,
 }
 
 void draw_bars(DrawCtx *ctx, Rect r, const float *vals, int n, int highlight, Color bar, Color hi) {
+    { float k = sc(ctx); r = rect(r.x * k, r.y * k, r.w * k, r.h * k); }
     if (n <= 0) return;
     float gap = 6.f;
     float bw = (r.w - gap * (n - 1)) / (float)n;
@@ -356,20 +476,42 @@ void draw_bars(DrawCtx *ctx, Rect r, const float *vals, int n, int highlight, Co
 
 void draw_arc_ring(DrawCtx *ctx, float cx, float cy, float radius, float thickness,
                    float start_deg, float sweep_deg, Color c) {
-    if (fabsf(sweep_deg) < 0.5f) return;
+    if (fabsf(sweep_deg) < 0.5f || thickness <= 0.f) return;
+    { float k = sc(ctx); cx *= k; cy *= k; radius *= k; thickness *= k; }
+    // Per-pixel arc rather than a chain of capsules. Chaining capsules left a
+    // visible dash at every 2.5-degree joint (each segment was clamped at its
+    // ends) and the overlapping ends double-blended into beads. Distance to the
+    // circle gives a continuous, correctly antialiased stroke.
     float a0 = start_deg * ROYAL_PI / 180.f;
     float amax = sweep_deg * ROYAL_PI / 180.f;
-    int steps = imax(4, (int)(fabsf(sweep_deg) / 2.5f));
-    float x0 = cx + cosf(a0) * radius, y0 = cy + sinf(a0) * radius;
-    for (int i = 1; i <= steps; i++) {
-        float a = a0 + amax * (i / (float)steps);
-        float x1 = cx + cosf(a) * radius, y1 = cy + sinf(a) * radius;
-        draw_line(ctx, x0, y0, x1, y1, thickness, c);
-        x0 = x1; y0 = y1;
+    float half = thickness * 0.5f;
+    float outer = radius + half + 1.f;
+    Rect cl = clip_of(ctx);
+    int xs = (int)floorf(cx - outer), xe = (int)ceilf(cx + outer);
+    int ys = (int)floorf(cy - outer), ye = (int)ceilf(cy + outer);
+    xs = imax(imax(xs, 0), (int)cl.x); ys = imax(imax(ys, 0), (int)cl.y);
+    xe = imin(imin(xe, ctx->w), (int)ceilf(rect_right(cl)));
+    ye = imin(imin(ye, ctx->h), (int)ceilf(rect_bottom(cl)));
+    if (xe <= xs || ye <= ys) return;
+    u32 color = color_to_u32(c);
+    float lo = amax >= 0.f ? a0 : a0 + amax;
+    float hi = amax >= 0.f ? a0 + amax : a0;
+    for (int y = ys; y < ye; y++) {
+        u32 *line = ctx->pixels + (size_t)y * ctx->stride;
+        for (int x = xs; x < xe; x++) {
+            float px = x + 0.5f - cx, py = y + 0.5f - cy;
+            float d = sqrtf(px * px + py * py) - radius;
+            float cov = clampf(half - fabsf(d) + 0.5f, 0.f, 1.f);
+            if (cov <= 0.f) continue;
+            float ang = atan2f(py, px);
+            if (ang < lo || ang > hi) continue;
+            line[x] = blend(line[x], color, (u32)(cov * 255.f));
+        }
     }
 }
 
 void draw_line(DrawCtx *ctx, float x0, float y0, float x1, float y1, float thickness, Color c) {
+    { float k = sc(ctx); x0 *= k; y0 *= k; x1 *= k; y1 *= k; thickness *= k; }
     // AA capsule: distance from segment.
     float minx = fminf(x0, x1) - thickness, maxx = fmaxf(x0, x1) + thickness;
     float miny = fminf(y0, y1) - thickness, maxy = fmaxf(y0, y1) + thickness;
@@ -396,6 +538,7 @@ void draw_line(DrawCtx *ctx, float x0, float y0, float x1, float y1, float thick
 }
 
 void draw_circle(DrawCtx *ctx, float cx, float cy, float radius, Color c) {
+    { float k = sc(ctx); cx *= k; cy *= k; radius *= k; }
     Rect cl = clip_of(ctx);
     int xs = imax((int)floorf(cx - radius) - 1, (int)cl.x);
     int ys = imax((int)floorf(cy - radius) - 1, (int)cl.y);
@@ -416,6 +559,7 @@ void draw_circle(DrawCtx *ctx, float cx, float cy, float radius, Color c) {
 }
 
 void draw_ring(DrawCtx *ctx, float cx, float cy, float radius, float thickness, Color c) {
+    { float k = sc(ctx); cx *= k; cy *= k; radius *= k; thickness *= k; }
     Rect cl = clip_of(ctx);
     float outer = radius + thickness * 0.5f + 1.f;
     int xs = imax((int)floorf(cx - outer), (int)cl.x);
@@ -438,6 +582,7 @@ void draw_ring(DrawCtx *ctx, float cx, float cy, float radius, float thickness, 
 }
 
 void draw_linear_gradient(DrawCtx *ctx, Rect r, Color top, Color bottom) {
+    { float k = sc(ctx); r = rect(r.x * k, r.y * k, r.w * k, r.h * k); }
     Rect cl = clip_of(ctx);
     int ys = imax((int)floorf(r.y), (int)cl.y), ye = imin((int)ceilf(rect_bottom(r)), (int)ceilf(rect_bottom(cl)));
     ys = imax(ys, 0); ye = imin(ye, ctx->h);
@@ -450,6 +595,7 @@ void draw_linear_gradient(DrawCtx *ctx, Rect r, Color top, Color bottom) {
 }
 
 void draw_vignette(DrawCtx *ctx, Rect r, Color center, Color edge) {
+    { float k = sc(ctx); r = rect(r.x * k, r.y * k, r.w * k, r.h * k); }
     // Cheap radial-ish falloff using two stacked gradients.
     (void)center;
     draw_linear_gradient(ctx, rect(r.x, r.y, r.w, r.h * 0.35f), edge, rgba(0, 0, 0, 0));
@@ -500,11 +646,19 @@ static int utf8_next(const char *s, u32 *cp) {
     *cp = '?'; return 1;
 }
 
-static float glyph_advance(FontSlot *f, u32 cp) {
+// Physical advance: `s` maps font units straight onto raster_px, so this is the
+// number of DEVICE pixels the pen moves. Drawing code must use this one.
+static float glyph_advance_px(FontSlot *f, u32 cp) {
     int adv, lsb;
     float s = scale_for(f);
     stbtt_GetCodepointHMetrics(&f->info, (int)cp, &adv, &lsb);
-    return adv * s / f->raster_px * f->px_size;
+    return (float)adv * s;
+}
+
+// Logical advance: what layout code should use for measuring, so that metrics
+// are identical at every DPI (a 480px column stays 480 logical px wide).
+static float glyph_advance(FontSlot *f, u32 cp) {
+    return glyph_advance_px(f, cp) * ((float)f->px_size / f->raster_px);
 }
 
 float draw_text_widthn(DrawCtx *ctx, int font, const char *text, int n) {
@@ -518,8 +672,11 @@ float draw_text_widthn(DrawCtx *ctx, int font, const char *text, int n) {
         u32 cp;
         int step = utf8_next(p, &cp);
         if (prev) {
-            float s = scale_for(f);
-            x += stbtt_GetCodepointKernAdvance(&f->info, (int)prev, (int)cp) * s / f->raster_px * f->px_size;
+            // Kern must be converted to LOGICAL units like the advance is,
+            // otherwise the measured width and the drawn width disagree and the
+            // layout drifts (this is what squashed word spacing).
+            x += stbtt_GetCodepointKernAdvance(&f->info, (int)prev, (int)cp)
+                 * scale_for(f) * ((float)f->px_size / f->raster_px);
         }
         x += glyph_advance(f, cp);
         prev = cp;
@@ -535,10 +692,16 @@ float draw_text_width(DrawCtx *ctx, int font, const char *text) {
 float draw_textn(DrawCtx *ctx, int font, const char *text, int n, float x, float y, Color c) {
     if (font < 0 || font >= FONT_COUNT || !g_fonts[font].loaded) return 0.f;
     FontSlot *f = &g_fonts[font];
+    float k = sc(ctx);
+    x *= k; y *= k;
     float s = scale_for(f);
     int ascent, descent, linegap;
     stbtt_GetFontVMetrics(&f->info, &ascent, &descent, &linegap);
-    float base_off = ascent * s / f->raster_px * f->px_size;
+    // `s` already maps font units to f->raster_px pixels. Multiplying by
+    // px_size/raster_px again (as the old code did) rescaled the glyphs a second
+    // time and put every baseline on a fractional row, which is what smeared the
+    // text. At 100% DPI raster_px == px_size, so the correct offset is just ascent.
+    float base_off = ascent * s;
     float pen = x;
     const char *p = text, *end = text + n;
     u32 prev = 0;
@@ -548,7 +711,7 @@ float draw_textn(DrawCtx *ctx, int font, const char *text, int n, float x, float
         u32 cp;
         int step = utf8_next(p, &cp);
         if (prev) {
-            float k = stbtt_GetCodepointKernAdvance(&f->info, (int)prev, (int)cp) * s / f->raster_px * f->px_size;
+            float k = stbtt_GetCodepointKernAdvance(&f->info, (int)prev, (int)cp) * s;
             pen += k;
         }
         int gx0, gy0, gx1, gy1;
@@ -558,27 +721,28 @@ float draw_textn(DrawCtx *ctx, int font, const char *text, int n, float x, float
             int need = gw * gh;
             if (need > g_glyph_cap) ensure_mask(need);
             stbtt_MakeCodepointBitmap(&f->info, g_glyph_mask, gw, gh, gw, s, s, (int)cp);
-            float gx = pen + gx0 / f->raster_px * f->px_size;
-            float gy = y + base_off + gy0 / f->raster_px * f->px_size;
-            int px0 = (int)floorf(gx), py0 = (int)floorf(gy);
-            float fx = gx - px0, fy = gy - py0;
+            // gx0/gy0 are already in device pixels. Snap the glyph origin to whole
+            // device pixels: stb already antialiased the outline at this exact
+            // size, so sampling on the pixel grid keeps the coverage the rasteriser
+            // intends. The old code nudged every glyph by a fractional amount and
+            // approximated the resulting blur by spilling half the coverage into
+            // the next column/row, which is what made text look soft and blotchy.
+            int px0 = (int)(pen + (float)gx0 + 0.5f);
+            int py0 = (int)(y + base_off + (float)gy0 + 0.5f);
             for (int yy = 0; yy < gh; yy++) {
                 for (int xx = 0; xx < gw; xx++) {
                     u8 m = g_glyph_mask[yy * gw + xx];
                     if (!m) continue;
                     u32 cov = (u32)(m * c.a / 255);
                     mix_px(ctx, px0 + xx, py0 + yy, color, cov);
-                    // bilinear-ish spill into right/bottom neighbors for smoother edges
-                    if (fx > 0.05f) mix_px(ctx, px0 + xx + 1, py0 + yy, color, (u32)(cov * fx * 0.5f));
-                    if (fy > 0.05f) mix_px(ctx, px0 + xx, py0 + yy + 1, color, (u32)(cov * fy * 0.5f));
                 }
             }
         }
-        pen += glyph_advance(f, cp);
+        pen += glyph_advance_px(f, cp);
         prev = cp;
         p += step;
     }
-    return pen - x;
+    return (pen - x) / k;   // width back in logical units
 }
 
 float draw_text(DrawCtx *ctx, int font, const char *text, float x, float y, Color c) {
@@ -586,30 +750,30 @@ float draw_text(DrawCtx *ctx, int font, const char *text, float x, float y, Colo
 }
 
 void draw_text_right(DrawCtx *ctx, int font, const char *t, float right_x, float y, Color c) {
-    float w = draw_text_width(ctx, font, t);
-    draw_text(ctx, font, t, right_x - w, y, c);
+    draw_text(ctx, font, t, right_x - draw_text_width(ctx, font, t), y, c);
 }
 
 void draw_text_center(DrawCtx *ctx, int font, const char *t, Rect r, Color c) {
     float w = draw_text_width(ctx, font, t);
-    float h = draw_font_line_height(font);
-    draw_text(ctx, font, t, r.x + (r.w - w) * 0.5f, r.y + (r.h - h) * 0.5f, c);
+    float lh = draw_font_line_height(font);
+    draw_text(ctx, font, t, r.x + (r.w - w) * 0.5f, r.y + (r.h - lh) * 0.5f, c);
 }
 
 float draw_text_ellipsis(DrawCtx *ctx, int font, const char *text, float x, float y, float max_w, Color c) {
     float full = draw_text_width(ctx, font, text);
     if (full <= max_w) return draw_text(ctx, font, text, x, y, c);
-    const char *ell = "…";
-    float ell_w = draw_text_width(ctx, font, ell);
+    const char *dots = "\xe2\x80\xa6";
+    float dw = draw_text_width(ctx, font, dots);
     int n = (int)strlen(text);
-    int best = 0;
-    for (int i = 1; i <= n; i++) {
-        if (draw_text_widthn(ctx, font, text, i) + ell_w > max_w) break;
-        best = i;
+    while (n > 0) {
+        n--;
+        // do not split a UTF-8 sequence
+        while (n > 0 && ((unsigned char)text[n] & 0xC0) == 0x80) n--;
+        if (draw_text_widthn(ctx, font, text, n) + dw <= max_w) break;
     }
-    float adv = draw_textn(ctx, font, text, best, x, y, c);
-    draw_text(ctx, font, ell, x + adv, y, c);
-    return adv + ell_w;
+    float w = draw_textn(ctx, font, text, n, x, y, c);
+    draw_text(ctx, font, dots, x + w, y, c);
+    return w + dw;
 }
 
 float draw_text_wrapped(DrawCtx *ctx, int font, const char *text, Rect box, Color c, float line_gap) {
@@ -666,6 +830,7 @@ static void icon_line(DrawCtx *ctx, Rect b, float x0, float y0, float x1, float 
 }
 
 void draw_icon(DrawCtx *ctx, IconId icon, Rect b, Color c, float stroke) {
+    { float k = sc(ctx); b = rect(b.x * k, b.y * k, b.w * k, b.h * k); stroke *= k; }
     float sw = stroke * b.w / 24.f;
     switch (icon) {
     case ICON_HOME:
@@ -825,8 +990,8 @@ void draw_icon(DrawCtx *ctx, IconId icon, Rect b, Color c, float stroke) {
 // ---------------------------------------------------------------------------
 // Bitmap
 // ---------------------------------------------------------------------------
-
 void draw_bitmap(DrawCtx *ctx, const Bitmap *bmp, Rect dst, float opacity) {
+    { float k = sc(ctx); dst = rect(dst.x * k, dst.y * k, dst.w * k, dst.h * k); }
     if (!bmp || !bmp->pixels || bmp->w <= 0 || bmp->h <= 0) return;
     if (opacity <= 0.f) return;
     Rect cl = clip_of(ctx);
