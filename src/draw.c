@@ -5,12 +5,15 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "../vendors/stb/stb_truetype.h"
 
+#include "dwrite_glyph.h"
+
 // ---------------------------------------------------------------------------
 // Font registry
 // ---------------------------------------------------------------------------
 
 typedef struct {
     stbtt_fontinfo info;
+    DwGlyphFont *dw;    // non-NULL when DirectWrite is providing the glyphs
     float px_size;      // logical px
     float raster_px;    // px_size * dpi scale
     bool  loaded;
@@ -29,6 +32,11 @@ bool draw_register_font(int font_id, const u8 *ttf, size_t len, float px_size) {
     int off = stbtt_GetFontOffsetForIndex(ttf, 0);
     if (off < 0) return false;
     if (!stbtt_InitFont(&f->info, (const unsigned char *)ttf, off)) return false;
+    // DirectWrite is tried first on Windows: stb_truetype does not implement
+    // TrueType hinting, so small stems never reach full coverage and text on a
+    // dark background reads soft. If anything about it fails, `dw` stays NULL
+    // and every glyph path below falls back to stb unchanged.
+    if (dw_glyph_available()) f->dw = dw_glyph_font_create(ttf, (unsigned int)len);
     f->px_size = px_size;
     f->raster_px = px_size;
     f->loaded = true;
@@ -809,6 +817,14 @@ static float scale_for_ss(FontSlot *f, float mult) {
 float draw_font_line_height(int font) {
     if (font < 0 || font >= FONT_COUNT || !g_fonts[font].loaded) return 16.f;
     FontSlot *f = &g_fonts[font];
+    if (f->dw) {
+        // DirectWrite metrics are in device pixels at raster_px; the layout
+        // works in logical units, so divide out the DPI scale.
+        float k = f->raster_px > 0.f ? f->px_size / f->raster_px : 1.f;
+        return (dw_glyph_ascent(f->dw, f->raster_px) +
+                dw_glyph_descent(f->dw, f->raster_px) +
+                dw_glyph_line_gap(f->dw, f->raster_px)) * k;
+    }
     int a, d, g;
     stbtt_GetFontVMetrics(&f->info, &a, &d, &g);
     float s = scale_for(f);
@@ -818,6 +834,10 @@ float draw_font_line_height(int font) {
 float draw_font_ascent(int font) {
     if (font < 0 || font >= FONT_COUNT || !g_fonts[font].loaded) return 12.f;
     FontSlot *f = &g_fonts[font];
+    if (f->dw) {
+        float k = f->raster_px > 0.f ? f->px_size / f->raster_px : 1.f;
+        return dw_glyph_ascent(f->dw, f->raster_px) * k;
+    }
     int a, d, g;
     stbtt_GetFontVMetrics(&f->info, &a, &d, &g);
     float s = scale_for(f);
@@ -836,6 +856,7 @@ static int utf8_next(const char *s, u32 *cp) {
 // Physical advance: `s` maps font units straight onto raster_px, so this is the
 // number of DEVICE pixels the pen moves. Drawing code must use this one.
 static float glyph_advance_px(FontSlot *f, u32 cp) {
+    if (f->dw) return dw_glyph_advance(f->dw, (unsigned int)cp, f->raster_px);
     int adv, lsb;
     float s = scale_for(f);
     stbtt_GetCodepointHMetrics(&f->info, (int)cp, &adv, &lsb);
@@ -876,9 +897,57 @@ float draw_text_width(DrawCtx *ctx, int font, const char *text) {
     return draw_text_widthn(ctx, font, text, (int)strlen(text));
 }
 
+// DirectWrite text path.
+//
+// The mask DirectWrite returns is already hinted and gamma-corrected for GDI
+// Classic rendering, so none of the stb path's compensations apply: no 3x
+// supersampling (it would blur a mask that is already pixel-snapped), and no
+// stem-darkening LUT (DirectWrite has already applied its own, and doubling it
+// would embolden the text). Coverage is blended straight onto the surface with
+// the gamma-correct mix, because the destination is dark.
+static float draw_textn_dw(DrawCtx *ctx, FontSlot *f, const char *text, int n,
+                           float x, float y, Color c) {
+    float k = sc(ctx);
+    float px = f->raster_px;
+    float pen = x * k;
+    float baseline = y * k + dw_glyph_ascent(f->dw, px);
+    const char *p = text, *end = text + n;
+    u32 color = color_to_u32(c);
+    if (!g_gamma_ready) build_gamma_tables();
+
+    while (p < end && *p) {
+        u32 cp;
+        int step = utf8_next(p, &cp);
+        unsigned char *mask = NULL;
+        int mw = 0, mh = 0;
+        float offx = 0.f, offy = 0.f;
+        if (dw_glyph_mask(f->dw, (unsigned int)cp, px, &mask, &mw, &mh, &offx, &offy) &&
+            mask && mw > 0 && mh > 0) {
+            // Round the destination to whole pixels: a hinted mask sampled at a
+            // fractional origin is exactly the blur this change removes.
+            int ox = (int)floorf(pen + offx + 0.5f);
+            int oy = (int)floorf(baseline + offy + 0.5f);
+            for (int gy = 0; gy < mh; gy++) {
+                const unsigned char *row = mask + (size_t)gy * mw;
+                for (int gx = 0; gx < mw; gx++) {
+                    u32 a = row[gx];
+                    if (!a) continue;
+                    u32 cov = (a * c.a + 127) / 255;
+                    if (cov) mix_px_glyph(ctx, ox + gx, oy + gy, color, cov);
+                }
+            }
+            free(mask);
+        }
+        pen += glyph_advance_px(f, cp);
+        p += step;
+    }
+    return (pen - x * k) / k;
+}
+
 float draw_textn(DrawCtx *ctx, int font, const char *text, int n, float x, float y, Color c) {
     if (font < 0 || font >= FONT_COUNT || !g_fonts[font].loaded) return 0.f;
     FontSlot *f = &g_fonts[font];
+    if (f->dw) return draw_textn_dw(ctx, f, text, n, x, y, c);
     float k = sc(ctx);
     x *= k; y *= k;
     float s = scale_for(f);

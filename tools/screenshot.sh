@@ -11,7 +11,7 @@ mkdir -p build "$OUT"
 "$CC" cc -std=c11 -Isrc -O1 -o build/shot \
     src/shot_linux.c src/assets.c src/app.c src/draw.c src/theme.c \
     src/ui.c src/ui_shell.c src/ui_panels.c src/data.c src/asset_data.c \
-    src/zlib_impl.c src/updater.c src/updater_stub.c -lm
+    src/zlib_impl.c src/dwrite_glyph_stub.c src/updater.c src/updater_stub.c -lm
 
 ./build/shot "$OUT"
 
@@ -24,5 +24,5 @@ python3 tools/check_contrast.py
 "$CC" cc -std=c11 -Isrc -O1 -o build/itest \
     src/interaction_test_linux.c src/assets.c src/app.c src/draw.c src/theme.c \
     src/ui.c src/ui_shell.c src/ui_panels.c src/data.c src/asset_data.c \
-    src/zlib_impl.c src/updater.c src/updater_stub.c -lm
+    src/zlib_impl.c src/dwrite_glyph_stub.c src/updater.c src/updater_stub.c -lm
 ./build/itest
