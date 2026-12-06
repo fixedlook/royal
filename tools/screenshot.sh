@@ -15,6 +15,10 @@ mkdir -p build "$OUT"
 
 ./build/shot "$OUT"
 
+# Updater guard checks: the Windows update path cannot run here, so pin its
+# safety invariants statically (a bad helper once bricked the app on relaunch).
+python3 tools/check_updater_guards.py
+
 # Interaction regression test: stills cannot prove anything is clickable.
 "$CC" cc -std=c11 -Isrc -O1 -o build/itest \
     src/interaction_test_linux.c src/assets.c src/app.c src/draw.c src/theme.c \

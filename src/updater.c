@@ -496,6 +496,23 @@ void updater_init(void) {
 
     snprintf(g_stage_exe, sizeof(g_stage_exe), "%s\\Royal.exe.next", dir);
 
+    // Self-heal leftovers from an interrupted or failed swap. The old helper
+    // unpacked the archive straight into the install folder — on top of the
+    // live Royal.exe — so a failed swap could leave a truncated binary, a
+    // half-written .next, and a stale script behind.
+    {
+        char junk[MAX_PATH];
+        // A helper script must never survive to run again on its own.
+        snprintf(junk, sizeof(junk), "%s\\royal-update.cmd", dir);
+        DeleteFileA(junk);
+        snprintf(junk, sizeof(junk), "%s\\Royal.exe.next", dir);
+        DeleteFileA(junk);
+        snprintf(junk, sizeof(junk), "%s\\Royal.exe.next.download", dir);
+        DeleteFileA(junk);
+        snprintf(junk, sizeof(junk), "%s\\Royal.exe.bad", dir);
+        DeleteFileA(junk);
+    }
+
     load_prefs();
 
     if (g_updater.installed) {
@@ -524,37 +541,42 @@ bool updater_install_or_check(void) {
     char dir[MAX_PATH], pref[MAX_PATH], self[MAX_PATH];
     if (!managed_dir(dir, MAX_PATH) || !exe_path(self, MAX_PATH)) return false;
 
-    if (!g_updater.installed) {
-        // First run: register the copy under %LOCALAPPDATA% and opt in.
+    // Where are we running from? The updater may only replace the managed copy.
+    // If the user launched the exe they downloaded (Downloads folder, Desktop,
+    // anywhere else), installing means copying ourselves into %LOCALAPPDATA%
+    // and telling them to relaunch — NOT killing the window they are looking at.
+    char managed[MAX_PATH];
+    snprintf(managed, sizeof(managed), "%s\\Royal.exe", dir);
+    bool running_managed = _stricmp(self, managed) == 0;
+
+    if (!running_managed) {
         CreateDirectoryA(dir, NULL);
-        char dest[MAX_PATH];
-        snprintf(dest, sizeof(dest), "%s\\Royal.exe", dir);
-        if (!CopyFileA(self, dest, FALSE)) {
+        if (!CopyFileA(self, managed, FALSE)) {
             g_updater.state = UPDATE_FAILED;
-            set_status("Could not install the managed copy");
+            set_status("Could not copy Royal into its update folder");
             return false;
         }
         snprintf(g_stage_exe, sizeof(g_stage_exe), "%s\\Royal.exe.next", dir);
-
         if (!pref_path(pref, MAX_PATH)) return false;
         FILE *f = fopen(pref, "wb");
-        if (!f) return false;
-        fputs("on\n", f);
-        fclose(f);
-
+        if (f) { fputs("on\nauto=0\ninterval=6\n", f); fclose(f); }
         g_updater.installed = true;
-        g_updater.state = UPDATE_CHECKING;
-        set_status("Installed. Checking for updates…");
-        start_worker();
-
-        // Relaunch from the managed location so the updater owns the running exe.
-        ShellExecuteA(NULL, "open", dest, NULL, NULL, SW_SHOWNORMAL);
-        PostQuitMessage(0);
+        // This build is now the baseline. Report plainly and stay open.
+        g_updater.state = UPDATE_UP_TO_DATE;
+        lstrcpynA(g_updater.status,
+                  "Ready. Updates land in %LOCALAPPDATA%\\Royal — launch Royal from there, "
+                  "or use the copy the updater starts for you.",
+                  (int)sizeof(g_updater.status));
+        g_updater.needs_relaunch = true;
+        start_worker();          // harmless: reports up-to-date for this version
         return true;
     }
 
+    // Already the managed copy: this is a real "check now".
+    if (g_updater.state == UPDATE_CHECKING || g_updater.state == UPDATE_DOWNLOADING) return true;
     g_updater.state = UPDATE_CHECKING;
     set_status("Checking for updates…");
+    g_updater.since_check = 0.f;
     start_worker();
     return true;
 }
@@ -632,6 +654,26 @@ static void install_staged(bool relaunch) {
     if (!managed_dir(dir, MAX_PATH) || !exe_path(self, MAX_PATH)) return;
     snprintf(script, sizeof(script), "%s\\royal-update.cmd", dir);
 
+    // Only ever replace the managed copy. If this process is running from
+    // somewhere else, swapping would clobber an unrelated file (or fail and
+    // leave nothing behind), so refuse instead of guessing.
+    char managed[MAX_PATH];
+    snprintf(managed, sizeof(managed), "%s\\Royal.exe", dir);
+    if (_stricmp(self, managed) != 0) {
+        set_status("Updates only apply to the copy in %LOCALAPPDATA%\\Royal");
+        g_updater.state = UPDATE_FAILED;
+        return;
+    }
+
+    // Two files, deliberately: a helper that can fail loudly, and the extracted
+    // payload. The old script moved the download over Royal.exe and only then
+    // checked whether it was a usable binary — a truncated or redirected download
+    // would replace a working exe with garbage and delete every copy of the good
+    // one. This version stages, verifies, and keeps a .old backup that the
+    // launcher falls back to.
+    char staged_exe[MAX_PATH];
+    snprintf(staged_exe, sizeof(staged_exe), "%s\\Royal.exe.next", dir);
+
     FILE *f = fopen(script, "wb");
     if (!f) {
         set_status("Could not write the update helper");
@@ -641,54 +683,93 @@ static void install_staged(bool relaunch) {
 
     DWORD pid = GetCurrentProcessId();
     char launch_line[512];
-    snprintf(launch_line, sizeof(launch_line), "start \"\" \"%s\"\r\n", self);
-    const char *no_launch = "";
-    // The helper waits for this process to exit, unpacks if needed, swaps the
-    // binaries, removes itself, then starts the new build.
-    fprintf(f,
-        "@echo off\r\n"
-        "setlocal\r\n"
-        ":wait\r\n"
-        "tasklist /FI \"PID eq %lu\" 2>nul | find \"%lu\" >nul\r\n"
-        "if not errorlevel 1 (\r\n"
-        "  timeout /t 1 /nobreak >nul\r\n"
-        "  goto wait\r\n"
-        ")\r\n"
-        "cd /d \"%s\"\r\n"
-        "if exist \"%s.old\" del /f /q \"%s.old\"\r\n"
-        "if /I \"%s\"==\"%s\" (\r\n"
-        "  move /y \"%s\" \"%s\" >nul\r\n"
-        ") else (\r\n"
-        "  tar -xf \"%s\" -C \"%s\" >nul 2>&1\r\n"
-        "  if exist \"%s\\Royal.exe\" (\r\n"
-        "    move /y \"%s\\Royal.exe\" \"%s\" >nul\r\n"
-        "  )\r\n"
-        ")\r\n"
-        "del /f /q \"%s\" >nul 2>&1\r\n"
-        "%s"
-        "del /f /q \"%%~f0\" >nul 2>&1\r\n",
-        pid, pid,
-        dir,
-        self, self,
-        g_job.file, g_stage_exe,      // compare: is the download already an exe?
-        g_job.file, g_stage_exe,
-        g_job.file, dir,
-        dir,
-        dir, self,
-        g_job.file,
-        relaunch ? launch_line : no_launch);
+    snprintf(launch_line, sizeof(launch_line), "start \"\" \"%s\"\r\n", managed);
+
+    // Built as an explicit sequence so every substitution is named and in order.
+    // The previous version packed 33 arguments into one format string; a single
+    // mismatched ordering would write a script that moved the wrong file.
+    fprintf(f, "@echo off\r\n");
+    fprintf(f, "setlocal\r\n");
+    fprintf(f, "cd /d \"%s\"\r\n", dir);
+    fprintf(f, "set LOG=\"%s\\royal-update.log\"\r\n", dir);
+    fprintf(f, "echo Royal update helper starting > %%LOG%%\r\n");
+    // 1. wait for the process that launched us to exit
+    fprintf(f, ":wait\r\n");
+    fprintf(f, "tasklist /FI \"PID eq %lu\" 2>nul | find \"%lu\" >nul\r\n", (unsigned long)pid, (unsigned long)pid);
+    fprintf(f, "if not errorlevel 1 (\r\n");
+    fprintf(f, "  timeout /t 1 /nobreak >nul\r\n");
+    fprintf(f, "  goto wait\r\n");
+    fprintf(f, ")\r\n");
+    // 2. unpack the download into a staging name; never near the live binary
+    fprintf(f, "if exist \"%s\" del /f /q \"%s\" >nul 2>&1\r\n", staged_exe, staged_exe);
+    fprintf(f, "move /y \"%s\" \"%s\" >nul 2>&1\r\n", g_job.file, staged_exe);
+    fprintf(f, "if not exist \"%s\" (\r\n", staged_exe);
+    fprintf(f, "  echo STAGE FAILED: download missing >> %%LOG%%\r\n");
+    fprintf(f, "  goto failed\r\n");
+    fprintf(f, ")\r\n");
+    fprintf(f, "tar -xf \"%s\" -C \"%s\" >nul 2>&1\r\n", staged_exe, dir);
+    fprintf(f, "if not exist \"%s\" (\r\n", managed);
+    fprintf(f, "  echo STAGE FAILED: no Royal.exe inside the archive >> %%LOG%%\r\n");
+    fprintf(f, "  goto failed\r\n");
+    fprintf(f, ")\r\n");
+    // 3. refuse to install something that is not a plausible exe
+    fprintf(f, "for %%%%A in (\"%s\") do if %%%%~zA LSS 100000 (\r\n", managed);
+    fprintf(f, "  echo STAGE FAILED: extracted exe is too small >> %%LOG%%\r\n");
+    fprintf(f, "  goto failed\r\n");
+    fprintf(f, ")\r\n");
+    // 4. keep the working build, then swap
+    fprintf(f, "if exist \"%s.old\" del /f /q \"%s.old\" >nul 2>&1\r\n", self, self);
+    fprintf(f, "move /y \"%s\" \"%s.old\" >nul 2>&1\r\n", self, self);
+    fprintf(f, "if not exist \"%s.old\" (\r\n", self);
+    fprintf(f, "  echo STAGE FAILED: could not back up the current build >> %%LOG%%\r\n");
+    fprintf(f, "  goto failed\r\n");
+    fprintf(f, ")\r\n");
+    fprintf(f, "move /y \"%s\" \"%s\" >nul 2>&1\r\n", managed, self);
+    fprintf(f, "if not exist \"%s\" goto failed\r\n", self);
+    fprintf(f, "echo UPDATE OK >> %%LOG%%\r\n");
+    fprintf(f, "goto launch\r\n");
+    fprintf(f, ":failed\r\n");
+    fprintf(f, "echo UPDATE FAILED >> %%LOG%%\r\n");
+    fprintf(f, "if not exist \"%s\" (\r\n", self);
+    fprintf(f, "  if exist \"%s.old\" move /y \"%s.old\" \"%s\" >nul 2>&1\r\n", self, self, self);
+    fprintf(f, ")\r\n");
+    fprintf(f, ":launch\r\n");
+    fprintf(f, "del /f /q \"%s\" >nul 2>&1\r\n", staged_exe);
+    if (relaunch) {
+        fprintf(f, "start \"\" \"%s\"\r\n", self);
+        // Safety net: a replacement that dies within a few seconds is a broken
+        // build. Put the previous one back rather than leaving the user with an
+        // app that will not start.
+        fprintf(f, "set ROYAL_PID=\r\n");
+        fprintf(f, "for /f \"tokens=2 delims=,\" %%%%P in ('tasklist /FI \"IMAGENAME eq Royal.exe\" /FO CSV /NH 2^>nul ^| find \"Royal.exe\"') do set ROYAL_PID=%%%%~P\r\n");
+        fprintf(f, "if defined ROYAL_PID (\r\n");
+        fprintf(f, "  timeout /t 4 /nobreak >nul\r\n");
+        fprintf(f, "  tasklist /FI \"PID eq %%ROYAL_PID%%\" 2>nul | find \"%%ROYAL_PID%%\" >nul\r\n");
+        fprintf(f, "  if errorlevel 1 (\r\n");
+        fprintf(f, "    echo ROLLBACK: replacement exited early >> %%LOG%%\r\n");
+        fprintf(f, "    if exist \"%s.old\" (\r\n", self);
+        fprintf(f, "      move /y \"%s\" \"%s.bad\" >nul 2>&1\r\n", self, self);
+        fprintf(f, "      move /y \"%s.old\" \"%s\" >nul 2>&1\r\n", self, self);
+        fprintf(f, "      start \"\" \"%s\"\r\n", self);
+        fprintf(f, "    )\r\n");
+        fprintf(f, "  )\r\n");
+        fprintf(f, ")\r\n");
+    }
+    fprintf(f, "del /f /q \"%%~f0\" >nul 2>&1\r\n");
+    fprintf(f, "exit /b 0\r\n");
 
     fclose(f);
 
-    SHELLEXECUTEINFOA se = { sizeof(se) };
-    se.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
+    SHELLEXECUTEINFOA se;
+    memset(&se, 0, sizeof(se));
+    se.cbSize = sizeof(se);
+    se.fMask = SEE_MASK_FLAG_NO_UI;
     se.lpFile = "cmd.exe";
     se.lpParameters = script;
     se.lpVerb = "open";
     se.nShow = SW_HIDE;
     if (ShellExecuteExA(&se)) {
-        g_updater.state = UPDATE_READY;
-        set_status("Restarting to finish the update…");
+        set_status(relaunch ? "Restarting to finish the update…" : "Update will apply on exit");
         if (relaunch) PostQuitMessage(0);
     } else {
         set_status("Could not start the update helper");

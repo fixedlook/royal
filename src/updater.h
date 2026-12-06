@@ -32,7 +32,9 @@ typedef struct {
     char notes[160];
     float progress;          // 0..1 while downloading
     char status[192];        // human-readable line for the UI
-    bool relaunch_pending;
+    bool relaunch_pending;   // reserved
+    bool needs_relaunch;     // installed while running an unmanaged copy: the user
+                             // should start Royal from %LOCALAPPDATA%\Royal
 } Updater;
 
 extern Updater g_updater;

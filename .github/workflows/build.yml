@@ -116,6 +116,9 @@ jobs:
           python3 tools/embed_assets.py
           python3 tools/gen_version.py
 
+      - name: Check the updater's safety invariants
+        run: python3 tools/check_updater_guards.py
+
       - name: Build and run the interaction test
         run: |
           mkdir -p build

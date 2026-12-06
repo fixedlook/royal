@@ -857,17 +857,23 @@ static void panel_about(DrawCtx *ctx, Rect c) {
         const char *label = "Install for updates";
         ButtonStyle style = BTN_SECONDARY;
         IconId icon = ICON_DOWNLOAD;
-        if (g_updater.state == UPDATE_READY) { label = "Restart now"; icon = ICON_PLAY; style = BTN_PRIMARY; }
-        else if (g_updater.installed)       { label = "Check for updates"; }
-        if (ui_button(&uc, UI_ID(), ctx, btn, label, style, icon)) {
+        if (g_updater.state == UPDATE_READY)      { label = "Restart now"; icon = ICON_PLAY; style = BTN_PRIMARY; }
+        else if (g_updater.state == UPDATE_CHECKING || g_updater.state == UPDATE_DOWNLOADING)
+                                                 { label = "Checking…"; style = BTN_GHOST; }
+        else if (g_updater.installed)             { label = "Check for updates"; }
+        bool busy = g_updater.state == UPDATE_CHECKING || g_updater.state == UPDATE_DOWNLOADING;
+        if (ui_button(&uc, UI_ID(), ctx, btn, label, style, icon) && !busy) {
             if (g_updater.state == UPDATE_READY) updater_apply_and_relaunch();
             else updater_install_or_check();
         }
 
         if (g_updater.installed) {
-            draw_text_ellipsis(ctx, FONT_BODY, g_updater.auto_apply
-                                   ? "Updates install themselves when you close Royal."
-                                   : "Royal will notify you, but will not restart on its own.",
+            const char *hint = g_updater.needs_relaunch
+                ? "Start Royal from %LOCALAPPDATA%\\Royal to receive updates."
+                : (g_updater.auto_apply
+                       ? "Updates install themselves when you close Royal."
+                       : "Royal will notify you, but will not restart on its own.");
+            draw_text_ellipsis(ctx, FONT_BODY, hint,
                                up.x + 186.f, rect_bottom(up) - 36.f, up.w - 386.f,
                                g_theme.text[TEXT_FAINT]);
         }
