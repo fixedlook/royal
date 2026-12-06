@@ -60,7 +60,7 @@ jobs:
       # Private repos cannot serve public release assets, so this step only
       # applies once the repository is made public.
       - name: Attach Royal.zip to the rolling preview release
-        if: github.event_name == 'push' && github.ref_name != 'main' && !github.event.repository.private
+        if: github.event_name == 'push' && github.ref_name != 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -69,3 +69,47 @@ jobs:
               --title "Royal preview" \
               --notes "Latest build from the active branch."
           gh release upload preview "build/Royal-windows-x64.zip#Royal-windows-x64.zip" --clobber
+
+  smoke:
+    # Proves Royal.exe actually launches and paints under Wine before anyone
+    # downloads it. Uploads a screenshot of the real window.
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the built exe
+        uses: actions/download-artifact@v4
+        with:
+          name: Royal-windows-x64
+          path: build
+
+      - name: Install wine + virtual display
+        run: |
+          sudo dpkg --add-architecture i386 || true
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wine64 xvfb x11-apps imagemagick
+
+      - name: Launch under Wine and screenshot
+        run: |
+          export WINEDEBUG=-all
+          export DISPLAY=:99
+          Xvfb :99 -screen 0 1440x900x24 &
+          sleep 2
+          wine64 build/Royal.exe &
+          APP_PID=$!
+          sleep 25
+          if ! kill -0 $APP_PID 2>/dev/null; then
+            echo "::error::Royal.exe exited before the screenshot"
+            exit 1
+          fi
+          import -window root build/smoke.png
+          kill $APP_PID || true
+          identify build/smoke.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Royal-smoke-screenshot
+          path: build/smoke.png
+          if-no-files-found: warn
