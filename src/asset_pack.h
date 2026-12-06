@@ -14,9 +14,6 @@
 extern const unsigned char g_font_pack[];
 extern const unsigned int  g_font_pack_len;
 
-// Dragon artwork: u32 width, u32 height, u32 raw_size, zlib(BGRA pixels).
-extern const unsigned char g_dragon_bin[];
-extern const unsigned int  g_dragon_bin_len;
 
 // Zlib inflate. Returns 0 on success.
 int inflate_zlib(const unsigned char *src, unsigned long srclen,

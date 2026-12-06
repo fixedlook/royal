@@ -11,6 +11,6 @@ mkdir -p build "$OUT"
 "$CC" cc -std=c11 -Isrc -O1 -o build/shot \
     src/shot_linux.c src/assets.c src/app.c src/draw.c src/theme.c \
     src/ui.c src/ui_shell.c src/ui_panels.c src/data.c src/asset_data.c \
-    src/zlib_impl.c -lm
+    src/zlib_impl.c src/updater.c src/updater_stub.c -lm
 
 ./build/shot "$OUT"

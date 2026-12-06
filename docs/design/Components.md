@@ -1,7 +1,8 @@
 # Components
 
 Every component is drawn by the software renderer in `src/draw.c` and composed in
-`src/ui.c`. No widget library, no images except the dragon and the logo.
+`src/ui.c`. No widget library and no image assets at all — even the brand mark
+is procedural. The only embedded binaries are the fonts.
 
 ## Pane (tier 1)
 

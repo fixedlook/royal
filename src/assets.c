@@ -5,8 +5,6 @@
 
 #include <stdlib.h>
 
-RoyalImage g_dragon_image;
-
 typedef struct {
     const char *name;
     int font_id;
@@ -57,21 +55,6 @@ bool assets_load(void) {
     if (g_font_data[4]) draw_register_font(FONT_BODY_LG, g_font_data[4], 1, 15.f * g_ui_font_scale);
     if (g_font_data[8]) draw_register_font(FONT_MONO_SM, g_font_data[8], 1, 10.5f * g_ui_font_scale);
 
-    if (g_dragon_bin_len > 12) {
-        u32 dims[3];
-        memcpy(dims, g_dragon_bin, 12);
-        u8 *raw = (u8 *)malloc(dims[2]);
-        if (raw) {
-            unsigned long out = dims[2];
-            if (inflate_zlib(g_dragon_bin + 12, g_dragon_bin_len - 12, raw, &out) == 0 && out == dims[2]) {
-                g_dragon_image.w = (int)dims[0];
-                g_dragon_image.h = (int)dims[1];
-                g_dragon_image.pixels = (u32 *)raw;
-            } else {
-                free(raw);
-            }
-        }
-    }
     return true;
 }
 
@@ -80,6 +63,4 @@ void assets_free(void) {
         free(g_font_data[i]);
         g_font_data[i] = NULL;
     }
-    free(g_dragon_image.pixels);
-    g_dragon_image.pixels = NULL;
 }

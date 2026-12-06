@@ -21,5 +21,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Bundled fonts are licensed under the SIL Open Font License 1.1; see
-assets/licenses/. The dragon artwork in assets/images/ is placeholder
-branding and excluded from this license.
+assets/licenses/ for the full texts. All artwork and icons are drawn
+procedurally in code and fall under the MIT license above.

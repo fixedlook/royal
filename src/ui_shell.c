@@ -23,7 +23,7 @@ float shell_min_width(void)  { return 880.f; }
 float shell_min_height(void) { return 560.f; }
 
 // ---------------------------------------------------------------------------
-// Brand mark: a gold spiral echoing a sleeping dragon's coil.
+// Brand mark: a gold spiral, the "coil" motif. Drawn procedurally, no art asset.
 // ---------------------------------------------------------------------------
 
 static void draw_logo_mark_impl(DrawCtx *ctx, Rect r, float t) {

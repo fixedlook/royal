@@ -8,6 +8,8 @@
 #include "ui_shell.h"
 #include "app.h"
 #include "bmp.h"
+#include "updater.h"
+#include "version.h"
 
 #include <stdlib.h>
 #include <time.h>
@@ -54,6 +56,7 @@ static Options parse_options(int argc, char **argv) {
 int main(int argc, char **argv) {
     Options opt = parse_options(argc, argv);
     draw_init();
+    updater_init();
     if (!assets_load()) {
         fprintf(stderr, "royal: asset pack missing or invalid\n");
     }
@@ -119,6 +122,7 @@ int main(int argc, char **argv) {
             fps_timer = now;
             (void)fps;
         }
+        updater_tick();
         sleep_ms(12);
     }
     platform_destroy(p);

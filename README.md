@@ -15,7 +15,9 @@ Every push builds `Royal.exe`:
 1. Open the **[preview release](../../releases/tag/preview)** and download `Royal-windows-x64.zip` (unzip it, then run `Royal.exe`), or
 2. Open **Actions → build → latest run → Artifacts → `Royal-windows-x64`**.
 
-Each push to a branch re-attaches a freshly built zip to that release, and a smoke job launches the exe under Wine on every build and verifies the window renders.
+Each push publishes a versioned release from the `VERSION` file (`v0.3.0`, `v0.4.0`, …) and a smoke job launches the exe under Wine on every build to verify the window renders.
+
+**You only need to download it once.** Open **About → Install** and Royal updates itself in place from then on — see [docs/UPDATES.md](docs/UPDATES.md).
 
 It is a single self-contained executable (~1 MB). No .NET, no Electron, no installer, no runtime to install. Windows 10/11, x64.
 
@@ -95,7 +97,6 @@ src/
   shot_linux.c      headless screenshot harness for Linux CI
 assets/
   fonts/            source WOFF2 files (SIL OFL, licenses in assets/licenses)
-  images/           dragon artwork
   royal.ico         app icon (also embedded in the exe)
 tools/
   embed_assets.py   packs fonts + artwork into src/asset_data.c
@@ -128,4 +129,4 @@ Render every screen after a change and compare:
 
 ## License
 
-Code: MIT. Fonts: SIL OFL 1.1 (see `assets/licenses`). Icons: drawn in code. Dragon artwork is placeholder branding and should be replaced before a public release.
+Code: MIT. Fonts: SIL OFL 1.1 (see `assets/licenses`). Icons and the brand mark are drawn procedurally in code, so the exe carries no third-party artwork.

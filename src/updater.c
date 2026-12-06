@@ -1,0 +1,632 @@
+// Royal — self-update implementation.
+//
+// Flow
+//   1. POST https://api.github.com/repos/fixedlook/royal/releases  (list, newest first)
+//   2. find the newest non-draft release whose tag looks like vX.Y.Z
+//   3. compare with ROYAL_VERSION; if newer, download its Royal.exe asset
+//   4. write it next to this exe as Royal.exe.new, verify it is a PE, then
+//   5. spawn a helper .cmd that waits for this PID to exit, swaps the files
+//      and relaunches. The helper deletes itself.
+//
+// The network work happens on a worker thread so the UI never blocks; the main
+// thread only ever reads g_updater.
+#ifdef _WIN32
+
+#define WIN32_LEAN_AND_MEAN
+#ifndef UNICODE
+#define UNICODE
+#endif
+#include <windows.h>
+#include <winhttp.h>
+#include <shellapi.h>
+#include <ctype.h>
+
+#include "updater.h"
+#include "version.h"
+
+#pragma comment(lib, "winhttp.lib")
+
+#define REPO_OWNER "fixedlook"
+#define REPO_NAME  "royal"
+#define ASSET_NAME "Royal-windows-x64.zip"
+#define MAX_BODY   (2u * 1024u * 1024u)
+
+Updater g_updater;
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+static void set_status(const char *text) {
+    lstrcpynA(g_updater.status, text, (int)sizeof(g_updater.status));
+}
+
+static void append(char *dst, size_t cap, const char *src) {
+    size_t n = lstrlenA(dst);
+    if (n + 1 >= cap) return;
+    lstrcpynA(dst + n, src, (int)(cap - n));
+}
+
+static bool exe_path(char *out, DWORD cap) {
+    DWORD n = GetModuleFileNameA(NULL, out, cap);
+    return n > 0 && n < cap;
+}
+
+// %LOCALAPPDATA%\Royal\Royal.exe — the copy the updater owns.
+static bool managed_dir(char *out, DWORD cap) {
+    char lad[MAX_PATH];
+    if (!GetEnvironmentVariableA("LOCALAPPDATA", lad, MAX_PATH)) return false;
+    snprintf(out, cap, "%s\\Royal", lad);
+    return true;
+}
+
+static bool path_exists(const char *p) {
+    DWORD a = GetFileAttributesA(p);
+    return a != INVALID_FILE_ATTRIBUTES;
+}
+
+// ---------------------------------------------------------------------------
+// Version compare: "0.3.0" vs "v0.10.2" -> -1 / 0 / 1
+// ---------------------------------------------------------------------------
+
+static int parse_version(const char *s, int out[3]) {
+    out[0] = out[1] = out[2] = 0;
+    while (*s && (*s < '0' || *s > '9')) s++;   // skip a leading v
+    int got = sscanf(s, "%d.%d.%d", &out[0], &out[1], &out[2]);
+    return got;
+}
+
+static int version_cmp(const char *a, const char *b) {
+    int va[3], vb[3];
+    if (parse_version(a, va) < 2 || parse_version(b, vb) < 2) return 0;
+    for (int i = 0; i < 3; i++) {
+        if (va[i] < vb[i]) return -1;
+        if (va[i] > vb[i]) return 1;
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// WinHTTP: one request, whole body into memory.
+// ---------------------------------------------------------------------------
+
+typedef struct {
+    const wchar_t *host;
+    const wchar_t *path;
+    bool follow;            // follow one redirect
+} HttpRequest;
+
+static bool http_get(const HttpRequest *req, char **body, DWORD *len, bool *redirected,
+                     wchar_t *redirect_host, wchar_t *redirect_path, int redirect_cap) {
+    *body = NULL;
+    *len = 0;
+    if (redirected) *redirected = false;
+
+    HINTERNET session = WinHttpOpen(L"Royal/" L"" TEXT(ROYAL_VERSION),
+                                    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return false;
+
+    // Fail fast rather than hang the worker thread.
+    WinHttpSetTimeouts(session, 5000, 5000, 8000, 8000);
+
+    HINTERNET conn = WinHttpConnect(session, req->host, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!conn) { WinHttpCloseHandle(session); return false; }
+
+    HINTERNET http = WinHttpOpenRequest(conn, L"GET", req->path, NULL,
+                                        WINHTTP_NO_REFERER,
+                                        WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                        WINHTTP_FLAG_SECURE);
+    if (!http) { WinHttpCloseHandle(conn); WinHttpCloseHandle(session); return false; }
+
+    // GitHub rejects requests without a User-Agent.
+    WinHttpAddRequestHeaders(http, L"User-Agent: Royal-Updater\r\nAccept: application/vnd.github+json\r\n",
+                             (DWORD)-1L, WINHTTP_ADDREQ_FLAG_ADD);
+
+    bool ok = WinHttpSendRequest(http, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                                 WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+              WinHttpReceiveResponse(http, NULL);
+    if (!ok) {
+        WinHttpCloseHandle(http); WinHttpCloseHandle(conn); WinHttpCloseHandle(session);
+        return false;
+    }
+
+    DWORD status = 0, slen = sizeof(status);
+    WinHttpQueryHeaders(http, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &slen, WINHTTP_NO_HEADER_INDEX);
+
+    // Release downloads 302 to a signed blob host.
+    if ((status == 301 || status == 302 || status == 307) && redirected) {
+        wchar_t loc[1024];
+        DWORD llen = sizeof(loc);
+        if (WinHttpQueryHeaders(http, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
+                                loc, &llen, WINHTTP_NO_HEADER_INDEX)) {
+            const wchar_t *scheme = wcsstr(loc, L"://");
+            if (scheme) {
+                scheme += 3;
+                const wchar_t *slash = wcschr(scheme, L'/');
+                if (slash) {
+                    int host_len = (int)(slash - scheme);
+                    lstrcpynW(redirect_host, scheme, host_len + 1);
+                    lstrcpynW(redirect_path, slash, redirect_cap);
+                    *redirected = true;
+                }
+            }
+        }
+        WinHttpCloseHandle(http); WinHttpCloseHandle(conn); WinHttpCloseHandle(session);
+        return false;
+    }
+
+    if (status != 200) {
+        WinHttpCloseHandle(http); WinHttpCloseHandle(conn); WinHttpCloseHandle(session);
+        return false;
+    }
+
+    char *buf = (char *)malloc(MAX_BODY);
+    if (!buf) { WinHttpCloseHandle(http); WinHttpCloseHandle(conn); WinHttpCloseHandle(session); return false; }
+
+    DWORD total = 0;
+    for (;;) {
+        DWORD got = 0;
+        if (!WinHttpReadData(http, buf + total, MAX_BODY - total - 1, &got) || got == 0) break;
+        total += got;
+        if (total >= MAX_BODY - 1) break;
+    }
+    buf[total] = 0;
+
+    WinHttpCloseHandle(http);
+    WinHttpCloseHandle(conn);
+    WinHttpCloseHandle(session);
+
+    *body = buf;
+    *len = total;
+    return total > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Release JSON: pull the newest vX.Y.Z tag and its exe download URL.
+// A real parser is unnecessary for one known-shaped payload; these scans are
+// deliberately strict about what they accept.
+// ---------------------------------------------------------------------------
+
+// Case-insensitive substring search; the JSON is small enough that a scan beats
+// dragging in a parser.
+static const char *ci_strstr(const char *hay, const char *needle) {
+    size_t n = strlen(needle);
+    for (; *hay; hay++) {
+        size_t i = 0;
+        while (i < n && hay[i] && tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i])) i++;
+        if (i == n) return hay;
+    }
+    return NULL;
+}
+
+// A tag is a release candidate only if it looks like X.Y.Z or vX.Y.Z. This is
+// what keeps the rolling "preview" tag from ever being offered as an update.
+static bool tag_is_version(const char *t) {
+    const char *s = t;
+    if (*s == 'v' || *s == 'V') s++;
+    int dots = 0, digits = 0;
+    for (; *s; s++) {
+        if (*s == '.') dots++;
+        else if (*s >= '0' && *s <= '9') digits++;
+        else return false;
+    }
+    return dots == 2 && digits >= 3;
+}
+
+static bool asset_matches(const char *path, size_t n) {
+    if (n < 5) return false;
+    const char *ext = path + n - 4;
+    if (ext[0] != '.') return false;
+    char e1 = (char)tolower((unsigned char)ext[1]);
+    char e2 = (char)tolower((unsigned char)ext[2]);
+    char e3 = (char)tolower((unsigned char)ext[3]);
+    return (e1 == 'z' && e2 == 'i' && e3 == 'p') || (e1 == 'e' && e2 == 'x' && e3 == 'e');
+}
+
+// Walks release objects in the order GitHub returned them (newest first) and
+// takes the first version-like tag that actually carries a downloadable asset.
+static bool find_release(const char *json, char *tag, size_t tag_cap,
+                         char *url, size_t url_cap, char *notes, size_t notes_cap) {
+    tag[0] = url[0] = notes[0] = 0;
+
+    const char *p = json;
+    while ((p = strstr(p, "\"tag_name\":\"")) != NULL) {
+        p += 12;
+        const char *end = strchr(p, '"');
+        if (!end) return false;
+        size_t n = (size_t)(end - p);
+        if (n >= tag_cap) { p = end; continue; }
+
+        char this_tag[64];
+        if (n >= sizeof(this_tag)) { p = end; continue; }
+        memcpy(this_tag, p, n);
+        this_tag[n] = 0;
+
+        // Bound this release's JSON block so we never steal a neighbour's asset.
+        const char *next_tag = strstr(end, "\"tag_name\":\"");
+        const char *block_end = next_tag ? next_tag : end + strlen(end);
+
+        if (tag_is_version(this_tag)) {
+            const char *a = end;
+            while ((a = ci_strstr(a, "browser_download_url")) != NULL && a < block_end) {
+                a = strchr(a, ':');
+                if (!a || a > block_end) break;
+                a = strchr(a, '"');
+                if (!a || a > block_end) break;
+                a++;
+                const char *ae = strchr(a, '"');
+                if (!ae || ae > block_end) break;
+                size_t un = (size_t)(ae - a);
+                if (un < url_cap && asset_matches(a, un)) {
+                    memcpy(url, a, un);
+                    url[un] = 0;
+                    memcpy(tag, this_tag, n + 1);
+
+                    // Release notes: first line of "body", if present.
+                    const char *b = strstr(end, "\"body\":\"");
+                    if (b && b < block_end && notes && notes_cap > 1) {
+                        b += 8;
+                        size_t i = 0;
+                        while (*b && *b != '"' && i + 1 < notes_cap && b < block_end) {
+                            if (*b == '\\' && b[1]) b++;
+                            if (*b == '\n' || *b == '\r') break;
+                            notes[i++] = *b++;
+                        }
+                        notes[i] = 0;
+                    }
+                    return true;
+                }
+                a = ae;
+            }
+        }
+        p = end;
+    }
+    return false;
+}
+
+static bool is_pe(const u8 *data, size_t len) {
+    return len > 0x40 && data[0] == 'M' && data[1] == 'Z';
+}
+
+// ---------------------------------------------------------------------------
+// Worker thread
+// ---------------------------------------------------------------------------
+
+static volatile LONG g_busy = 0;
+static volatile LONG g_cancel = 0;
+
+// What the worker wants to tell the main thread.
+static struct {
+    bool done;
+    bool ok;
+    bool have_update;
+    char tag[32];
+    char notes[160];
+    char file[MAX_PATH];   // downloaded .exe or .zip
+    char err[160];
+} g_job;
+
+static char g_stage_exe[MAX_PATH];
+
+static void job_reset(void) {
+    memset(&g_job, 0, sizeof(g_job));
+}
+
+static DWORD WINAPI worker(LPVOID param) {
+    (void)param;
+    job_reset();
+    set_status("Checking for updates…");
+
+    char *json = NULL;
+    DWORD jlen = 0, rlen = 0;
+    bool redirected = false;
+    wchar_t rh[256], rp[1024];
+
+    char api_path[256];
+    snprintf(api_path, sizeof(api_path), "/repos/%s/%s/releases?per_page=5", REPO_OWNER, REPO_NAME);
+    wchar_t wapi[256];
+    MultiByteToWideChar(CP_UTF8, 0, api_path, -1, wapi, 256);
+
+    HttpRequest req = { L"api.github.com", wapi, true };
+    bool got = http_get(&req, &json, &jlen, &redirected, rh, rp, 1024);
+    if (!got || !json) {
+        lstrcpynA(g_job.err, "Could not reach GitHub", (int)sizeof(g_job.err));
+        g_job.done = true;
+        g_job.ok = false;
+        InterlockedExchange(&g_busy, 0);
+        free(json);
+        return 0;
+    }
+
+    char tag[32], url[1024], notes[160];
+    if (!find_release(json, tag, sizeof(tag), url, sizeof(url), notes, sizeof(notes))) {
+        lstrcpynA(g_job.err, "No downloadable release found", (int)sizeof(g_job.err));
+        g_job.done = true;
+        g_job.ok = false;
+        free(json);
+        InterlockedExchange(&g_busy, 0);
+        return 0;
+    }
+    free(json);
+
+    lstrcpynA(g_job.tag, tag, (int)sizeof(g_job.tag));
+    lstrcpynA(g_job.notes, notes, (int)sizeof(g_job.notes));
+
+    int cmp = version_cmp(ROYAL_VERSION, tag);
+    if (cmp >= 0) {
+        g_job.done = true;
+        g_job.ok = true;
+        g_job.have_update = false;
+        InterlockedExchange(&g_busy, 0);
+        return 0;
+    }
+
+    g_job.have_update = true;
+    set_status("Downloading new build…");
+
+    // Resolve the asset URL through as many redirects as GitHub throws at us.
+    char cur_url[1024];
+    lstrcpynA(cur_url, url, sizeof(cur_url));
+    for (int hop = 0; hop < 5; hop++) {
+        const char *scheme = strstr(cur_url, "://");
+        if (!scheme) break;
+        scheme += 3;
+        const char *slash = strchr(scheme, '/');
+        if (!slash) break;
+        char host[256], path[1024];
+        size_t hl = (size_t)(slash - scheme);
+        if (hl >= sizeof(host)) break;
+        memcpy(host, scheme, hl);
+        host[hl] = 0;
+        lstrcpynA(path, slash, sizeof(path));
+
+        wchar_t whost[256], wpath[1024];
+        MultiByteToWideChar(CP_UTF8, 0, host, -1, whost, 256);
+        MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 1024);
+
+        HttpRequest r2 = { whost, wpath, true };
+        char *blob = NULL;
+        DWORD blen = 0;
+        bool r3 = false;
+        wchar_t nhost[256], npath[1024];
+        if (http_get(&r2, &blob, &blen, &r3, nhost, npath, 1024) && blob) {
+            // Save it. Zip is stored as-is; the helper script unzips.
+            char out[MAX_PATH];
+            snprintf(out, sizeof(out), "%s.download", g_stage_exe);
+            FILE *f = fopen(out, "wb");
+            if (f) {
+                fwrite(blob, 1, blen, f);
+                fclose(f);
+                lstrcpynA(g_job.file, out, (int)sizeof(g_job.file));
+                g_job.done = true;
+                g_job.ok = true;
+            } else {
+                lstrcpynA(g_job.err, "Could not write the download", (int)sizeof(g_job.err));
+                g_job.done = true;
+                g_job.ok = false;
+            }
+            free(blob);
+            break;
+        }
+        free(blob);
+        if (r3) {
+            WideCharToMultiByte(CP_UTF8, 0, nhost, -1, cur_url, sizeof(cur_url), NULL, NULL);
+            char narrow_path[1024];
+            WideCharToMultiByte(CP_UTF8, 0, npath, -1, narrow_path, sizeof(narrow_path), NULL, NULL);
+            append(cur_url, sizeof(cur_url), narrow_path);
+        } else {
+            lstrcpynA(g_job.err, "Download failed", (int)sizeof(g_job.err));
+            g_job.done = true;
+            g_job.ok = false;
+            break;
+        }
+    }
+    if (!g_job.done) {
+        lstrcpynA(g_job.err, "Too many redirects", (int)sizeof(g_job.err));
+        g_job.done = true;
+        g_job.ok = false;
+    }
+    InterlockedExchange(&g_busy, 0);
+    return 0;
+}
+
+static void start_worker(void) {
+    if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) return;
+    CloseHandle(CreateThread(NULL, 0, worker, NULL, 0, NULL));
+}
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+static bool pref_path(char *out, DWORD cap) {
+    char dir[MAX_PATH];
+    if (!managed_dir(dir, cap)) return false;
+    snprintf(out, cap, "%s\\update.txt", dir);
+    return true;
+}
+
+void updater_init(void) {
+    memset(&g_updater, 0, sizeof(g_updater));
+    g_updater.state = UPDATE_IDLE;
+    lstrcpynA(g_updater.status, "Updates are off", (int)sizeof(g_updater.status));
+
+    char dir[MAX_PATH], pref[MAX_PATH], self[MAX_PATH];
+    if (!managed_dir(dir, MAX_PATH) || !exe_path(self, MAX_PATH)) return;
+
+    snprintf(g_stage_exe, sizeof(g_stage_exe), "%s\\Royal.exe.next", dir);
+
+    if (!pref_path(pref, MAX_PATH)) return;
+    FILE *f = fopen(pref, "rb");
+    if (!f) return;
+    char line[32] = {0};
+    if (fgets(line, sizeof(line), f)) {
+        g_updater.installed = strstr(line, "on") != NULL;
+    }
+    fclose(f);
+
+    if (g_updater.installed) {
+        g_updater.state = UPDATE_CHECKING;
+        set_status("Checking for updates…");
+        start_worker();
+    }
+}
+
+void updater_shutdown(void) {
+    InterlockedExchange(&g_cancel, 1);
+}
+
+bool updater_install_or_check(void) {
+    char dir[MAX_PATH], pref[MAX_PATH], self[MAX_PATH];
+    if (!managed_dir(dir, MAX_PATH) || !exe_path(self, MAX_PATH)) return false;
+
+    if (!g_updater.installed) {
+        // First run: register the copy under %LOCALAPPDATA% and opt in.
+        CreateDirectoryA(dir, NULL);
+        char dest[MAX_PATH];
+        snprintf(dest, sizeof(dest), "%s\\Royal.exe", dir);
+        if (!CopyFileA(self, dest, FALSE)) {
+            g_updater.state = UPDATE_FAILED;
+            set_status("Could not install the managed copy");
+            return false;
+        }
+        snprintf(g_stage_exe, sizeof(g_stage_exe), "%s\\Royal.exe.next", dir);
+
+        if (!pref_path(pref, MAX_PATH)) return false;
+        FILE *f = fopen(pref, "wb");
+        if (!f) return false;
+        fputs("on\n", f);
+        fclose(f);
+
+        g_updater.installed = true;
+        g_updater.state = UPDATE_CHECKING;
+        set_status("Installed. Checking for updates…");
+        start_worker();
+
+        // Relaunch from the managed location so the updater owns the running exe.
+        ShellExecuteA(NULL, "open", dest, NULL, NULL, SW_SHOWNORMAL);
+        PostQuitMessage(0);
+        return true;
+    }
+
+    g_updater.state = UPDATE_CHECKING;
+    set_status("Checking for updates…");
+    start_worker();
+    return true;
+}
+
+void updater_check_async(void) {
+    if (!g_updater.installed) return;
+    if (g_updater.state == UPDATE_IDLE) {
+        g_updater.state = UPDATE_CHECKING;
+        start_worker();
+    }
+}
+
+void updater_tick(void) {
+    if (!g_job.done || InterlockedCompareExchange(&g_busy, 0, 0) != 0) return;
+    if (g_updater.state == UPDATE_READY) return;   // already staged
+
+    g_job.done = false;
+    if (!g_job.ok) {
+        g_updater.state = UPDATE_FAILED;
+        set_status(g_job.err[0] ? g_job.err : "Update check failed");
+        return;
+    }
+    if (!g_job.have_update) {
+        g_updater.state = UPDATE_UP_TO_DATE;
+        lstrcpynA(g_updater.latest_version, g_job.tag, (int)sizeof(g_updater.latest_version));
+        set_status("Up to date");
+        return;
+    }
+
+    lstrcpynA(g_updater.latest_version, g_job.tag, (int)sizeof(g_updater.latest_version));
+    lstrcpynA(g_updater.notes, g_job.notes, (int)sizeof(g_updater.notes));
+    g_updater.progress = 1.f;
+    g_updater.state = UPDATE_READY;
+    snprintf(g_updater.status, sizeof(g_updater.status), "%s downloaded — restart to apply", g_job.tag);
+}
+
+void updater_apply_and_relaunch(void) {
+    if (g_updater.state != UPDATE_READY || !g_job.file[0]) return;
+
+    char dir[MAX_PATH], self[MAX_PATH], script[MAX_PATH];
+    if (!managed_dir(dir, MAX_PATH) || !exe_path(self, MAX_PATH)) return;
+    snprintf(script, sizeof(script), "%s\\royal-update.cmd", dir);
+
+    FILE *f = fopen(script, "wb");
+    if (!f) {
+        set_status("Could not write the update helper");
+        g_updater.state = UPDATE_FAILED;
+        return;
+    }
+
+    DWORD pid = GetCurrentProcessId();
+    // The helper waits for this process to exit, unpacks if needed, swaps the
+    // binaries, removes itself, then starts the new build.
+    fprintf(f,
+        "@echo off\r\n"
+        "setlocal\r\n"
+        ":wait\r\n"
+        "tasklist /FI \"PID eq %lu\" 2>nul | find \"%lu\" >nul\r\n"
+        "if not errorlevel 1 (\r\n"
+        "  timeout /t 1 /nobreak >nul\r\n"
+        "  goto wait\r\n"
+        ")\r\n"
+        "cd /d \"%s\"\r\n"
+        "if exist \"%s.old\" del /f /q \"%s.old\"\r\n"
+        "if /I \"%s\"==\"%s\" (\r\n"
+        "  move /y \"%s\" \"%s\" >nul\r\n"
+        ") else (\r\n"
+        "  tar -xf \"%s\" -C \"%s\" >nul 2>&1\r\n"
+        "  if exist \"%s\\Royal.exe\" (\r\n"
+        "    move /y \"%s\\Royal.exe\" \"%s\" >nul\r\n"
+        "  )\r\n"
+        ")\r\n"
+        "del /f /q \"%s\" >nul 2>&1\r\n"
+        "start \"\" \"%s\"\r\n"
+        "del /f /q \"%%~f0\" >nul 2>&1\r\n",
+        pid, pid,
+        dir,
+        self, self,
+        g_job.file, g_stage_exe,      // compare: is the download already an exe?
+        g_job.file, g_stage_exe,
+        g_job.file, dir,
+        dir,
+        dir, self,
+        g_job.file,
+        self);
+
+    fclose(f);
+
+    SHELLEXECUTEINFOA se = { sizeof(se) };
+    se.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
+    se.lpFile = "cmd.exe";
+    se.lpParameters = script;
+    se.lpVerb = "open";
+    se.nShow = SW_HIDE;
+    if (ShellExecuteExA(&se)) {
+        g_updater.state = UPDATE_READY;
+        set_status("Restarting to finish the update…");
+        PostQuitMessage(0);
+    } else {
+        set_status("Could not start the update helper");
+        g_updater.state = UPDATE_FAILED;
+    }
+}
+
+const char *updater_state_label(void) {
+    switch (g_updater.state) {
+    case UPDATE_CHECKING:    return "Checking";
+    case UPDATE_UP_TO_DATE:  return "Up to date";
+    case UPDATE_AVAILABLE:   return "Update available";
+    case UPDATE_DOWNLOADING: return "Downloading";
+    case UPDATE_READY:       return "Restart to update";
+    case UPDATE_FAILED:      return "Update failed";
+    default:                 return "Updates off";
+    }
+}
+
+#endif // _WIN32

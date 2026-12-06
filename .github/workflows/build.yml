@@ -26,6 +26,7 @@ jobs:
         run: |
           pip install pillow fonttools brotli
           python3 tools/embed_assets.py
+          python3 tools/gen_version.py
 
       - name: Build Royal.exe
         run: ZIG=./tools/zig ./build.sh
@@ -56,18 +57,44 @@ jobs:
           mkdir -p dist
           cp build/Royal.exe dist/Royal.exe
           (cd dist && zip -9 -q ../build/Royal-windows-x64.zip Royal.exe)
+          # The updater prefers a bare exe; ship one next to the zip.
+          cp build/Royal.exe build/Royal.exe.direct
 
-      # Rolling preview build; every branch push refreshes the same asset.
-      - name: Attach Royal.zip to the rolling preview release
+      # Publish a versioned release from VERSION, plus a rolling "latest" pointer.
+      #
+      # The updater reads /releases and picks the newest tag that looks like
+      # vX.Y.Z, so the tag MUST carry the version. Bump VERSION to publish.
+      - name: Read version
+        id: ver
+        run: echo "value=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
         if: github.event_name == 'push' && github.ref_name != 'main'
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.value }}
         run: |
+          tag="v${VERSION}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "build/Royal-windows-x64.zip#Royal-windows-x64.zip" "build/Royal.exe.direct#Royal.exe" --clobber
+          else
+            gh release create "$tag" \
+              "build/Royal-windows-x64.zip#Royal-windows-x64.zip" \
+              "build/Royal.exe.direct#Royal.exe" \
+              --target "$GITHUB_SHA" \
+              --title "Royal ${VERSION}" \
+              --notes "Royal ${VERSION}
+
+          Download \`Royal-windows-x64.zip\`, unzip it and run \`Royal.exe\`.
+          Once you press **Install** on the About screen, Royal updates itself
+          in place from this release channel and you will not need to download
+          it again."
+          fi
+          # Keep a rolling pointer for humans who use the old link.
           gh release view preview >/dev/null 2>&1 || \
-            gh release create preview --prerelease \
-              --title "Royal preview" \
-              --notes "Latest build from the active branch."
-          gh release upload preview "build/Royal-windows-x64.zip#Royal-windows-x64.zip" --clobber
+            gh release create preview --prerelease --title "Royal preview" \
+              --notes "Rolling pointer to the newest build. See the versioned releases."
+          echo "published $tag"
 
   smoke:
     # Proves Royal.exe actually launches and paints under Wine before anyone

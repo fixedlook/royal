@@ -35,5 +35,6 @@ for how you use it.
   `assets/licenses/`.
 - stb_truetype / stb_image_write — public domain or MIT (see
   `vendors/stb/LICENSE`).
-- Dragon artwork in `assets/images/` — placeholder branding for this build and
+- Nothing else. All UI artwork is generated at runtime; there are no image
+  assets in the binary beyond the embedded fonts. (Previously there was placeholder branding here and
   not covered by the MIT license. Replace it before any public release.

@@ -9,7 +9,6 @@ typedef struct {
     u32 *pixels;   // BGRA, straight alpha
 } RoyalImage;
 
-extern RoyalImage g_dragon_image;
 
 // Asset loading (implemented in assets.c).
 bool assets_load(void);

@@ -4,6 +4,8 @@
 #include "theme.h"
 #include "data.h"
 #include "royal_internal.h"
+#include "updater.h"
+#include "version.h"
 
 #define PAD 0.f   // the shell already insets the content area
 
@@ -54,20 +56,31 @@ static void draw_hero(DrawCtx *ctx, Rect r) {
     draw_bloom(ctx, rect_right(r) * 0.86f + r.x * 0.14f, r.y + r.h * 0.62f,
                r.w * 0.42f, r.h * 0.92f, color_a(g_theme.accent, 20));
 
-    // Dragon art, right side, faded toward the copy.
-    if (g_dragon_image.pixels) {
-        float art_h = r.h * 0.94f;
-        float art_w = art_h * (float)g_dragon_image.w / (float)g_dragon_image.h;
-        float art_x = rect_right(r) - art_w * 0.86f + sinf(g_app.time * 0.32f) * 3.f;
-        float art_y = r.y + (r.h - art_h) * 0.5f + cosf(g_app.time * 0.25f) * 2.f;
-        Bitmap bm = { g_dragon_image.w, g_dragon_image.h, g_dragon_image.pixels };
-        draw_bitmap(ctx, &bm, rect(art_x, art_y, art_w, art_h), 0.34f);
-        Rect fade = rect(art_x, art_y, art_w * 0.48f, art_h);
-        for (int i = 0; i < 14; i++) {
-            float t = i / 14.f;
-            draw_rect(ctx, rect(fade.x + fade.w * t, fade.y, fade.w / 14.f + 1.f, fade.h),
-                      color_a(g_theme.glass, (u8)(30.f * (1.f - t))));
+    // No illustration. The right side of the hero is carried by light and a
+    // large ghosted wordmark instead, which keeps the pane calm and avoids any
+    // artwork the brand has not earned yet.
+    {
+        float rx = r.x + r.w * 0.52f;
+        float rw = r.w * 0.48f;
+        // A soft vertical rule separates the copy column from the light field.
+        draw_rect(ctx, rect(rx - 24.f, r.y + r.h * 0.22f, 1.f, r.h * 0.56f), g_theme.line);
+        // Ghosted display type, clipped to the pane.
+        // Ghosted wordmark, hung off the right edge and clipped, so it reads as
+        // texture rather than competing with the rings.
+        const char *ghost = "ROYAL";
+        float gw = draw_text_width(ctx, FONT_DISPLAY_LG, ghost);
+        draw_push_clip(ctx, r);
+        draw_text(ctx, FONT_DISPLAY_LG, ghost, rect_right(r) - gw - 26.f, r.y + 30.f,
+                  color_a(g_theme.accent, 20));
+        draw_pop_clip(ctx);
+        // Concentric gold rings, the "coil" motif, drawn flat rather than as art.
+        float ccx = r.x + r.w * 0.76f, ccy = r.y + r.h * 0.52f;
+        for (int i = 0; i < 3; i++) {
+            float rr = 34.f + i * 26.f;
+            draw_arc_ring(ctx, ccx, ccy, rr, 1.2f, -90.f, 118.f + i * 34.f,
+                          color_a(g_theme.accent, (u8)(52 - i * 12)));
         }
+        draw_circle(ctx, ccx, ccy, 3.f, g_theme.accent);
     }
 
     float left = r.x + 36.f;
@@ -79,7 +92,9 @@ static void draw_hero(DrawCtx *ctx, Rect r) {
     float pulse = 0.5f + 0.5f * sinf(g_app.time * 2.4f);
     draw_circle(ctx, chip.x + 14.f, chip.y + 13.f, 4.f + pulse * 2.f, color_a(g_theme.accent, (u8)(40 + pulse * 50)));
     draw_circle(ctx, chip.x + 14.f, chip.y + 13.f, 2.5f, g_theme.accent);
-    draw_text(ctx, FONT_MONO, "FOUNDATION BUILD 0.2", chip.x + 26.f, chip.y + 7.f, g_theme.accent);
+    char chip_text[48];
+    snprintf(chip_text, sizeof(chip_text), "BUILD %s", ROYAL_VERSION);
+    draw_text(ctx, FONT_MONO, chip_text, chip.x + 26.f, chip.y + 7.f, g_theme.accent);
 
     // Budget the hero from the bottom instead of guessing offsets: work out how
     // much room the buttons need, and only draw the paragraph if it fits above
@@ -665,12 +680,26 @@ static void panel_settings(DrawCtx *ctx, Rect c) {
         char dpi[16];
         snprintf(dpi, sizeof(dpi), "%.0f%%", g_app.dpi * 100.f);
         const char *values[] = { g_app.build_id, "Software DIB", g_app.setting_ahk_backend ? "AutoHotkey" : "SendInput", dpi };
-        float colw = (diag.w - 48.f) / 4.f;
+        float colw = (diag.w - 200.f) / 4.f;
         for (int i = 0; i < 4; i++) {
             float cx2 = diag.x + 24.f + colw * i;
             draw_text(ctx, FONT_MONO_SM, labels[i], cx2, diag.y + 34.f, g_theme.text[TEXT_FAINT]);
             draw_text_ellipsis(ctx, FONT_BODY_MED, values[i], cx2, diag.y + 56.f, colw - 16.f,
                                g_theme.text[TEXT_PRIMARY]);
+        }
+
+        // Update state, right-hand side of the same card.
+        float ux = rect_right(diag) - 176.f;
+        Color utone = g_updater.state == UPDATE_READY ? g_theme.accent
+                    : (g_updater.state == UPDATE_FAILED ? g_theme.danger : g_theme.text[TEXT_MUTED]);
+        draw_text(ctx, FONT_MONO_SM, "UPDATES", ux, diag.y + 34.f, g_theme.text[TEXT_FAINT]);
+        draw_text_ellipsis(ctx, FONT_BODY_MED, updater_state_label(), ux, diag.y + 56.f, 120.f, utone);
+        UiCtx uc = {0};
+        Rect ub = rect(rect_right(diag) - 76.f, diag.y + 42.f, 52.f, 30.f);
+        if (ui_button(&uc, ctx, ub, g_updater.state == UPDATE_READY ? "Go" : "Sync",
+                      BTN_SECONDARY, g_updater.state == UPDATE_READY ? ICON_PLAY : ICON_DOWNLOAD)) {
+            if (g_updater.state == UPDATE_READY) updater_apply_and_relaunch();
+            else updater_install_or_check();
         }
     }
 }
@@ -729,13 +758,20 @@ static void panel_about(DrawCtx *ctx, Rect c) {
     draw_glass_pane(ctx, card, g_theme.radius_xl, g_theme.glass, g_theme.glass_edge, g_theme.glass_hi);
     draw_push_clip(ctx, rect_inset(card, 1.f));
 
-    if (g_dragon_image.pixels) {
-        draw_bloom(ctx, rect_right(card) - card.w * 0.12f, card.y + card.h * 0.66f,
-                   card.w * 0.34f, card.h * 0.62f, color_a(g_theme.accent, 18));
-        float art_h = card.h * 0.84f;
-        float art_w = art_h * (float)g_dragon_image.w / (float)g_dragon_image.h;
-        Bitmap bm = { g_dragon_image.w, g_dragon_image.h, g_dragon_image.pixels };
-        draw_bitmap(ctx, &bm, rect(rect_right(card) - art_w * 0.78f, card.y + card.h * 0.18f, art_w, art_h), 0.18f);
+    // Decorative light field on the right of the card — rings, not artwork.
+    {
+        float ccx = rect_right(card) - card.w * 0.20f;
+        float ccy = card.y + card.h * 0.52f;
+        draw_bloom(ctx, ccx, ccy, card.w * 0.22f, card.h * 0.42f, color_a(g_theme.accent, 16));
+        for (int i = 0; i < 4; i++) {
+            float rr = 46.f + i * 38.f;
+            draw_arc_ring(ctx, ccx, ccy, rr, 1.3f, -100.f, 96.f + i * 28.f,
+                          color_a(g_theme.accent, (u8)(60 - i * 13)));
+        }
+        draw_push_clip(ctx, card);
+        draw_text(ctx, FONT_DISPLAY_XL, "ROYAL", ccx - 88.f, card.y + card.h - 92.f,
+                  color_a(g_theme.accent, 15));
+        draw_pop_clip(ctx);
     }
 
     Rect mark = rect(card.x + 40.f, card.y + 34.f, 34.f, 34.f);
@@ -768,6 +804,27 @@ static void panel_about(DrawCtx *ctx, Rect c) {
                       "may violate that game's terms and can get your account banned. Use it only where you are allowed to.",
                       rect(disc.x + 20.f, disc.y + 48.f, disc.w - 40.f, disc.h - 64.f),
                       g_theme.text[TEXT_SECONDARY], 4.f);
+
+    // Update status lives here rather than in Settings: it is a fact about this
+    // build, and it is the first thing to check when something looks wrong.
+    float uy = card.y + 372.f;
+    if (uy + 96.f < rect_bottom(card)) {
+        Rect up = rect(card.x + 40.f, uy, fminf(card.w * 0.56f, 620.f), 92.f);
+        draw_round_rect_ex(ctx, up, g_theme.radius_md, rgba(255, 255, 255, 3), g_theme.line, 1.f);
+        draw_text(ctx, FONT_MONO_SM, "UPDATES", up.x + 20.f, up.y + 16.f, g_theme.text[TEXT_FAINT]);
+        draw_text(ctx, FONT_BODY_MED, g_updater.installed ? "Installed and up to date" : "Not installed",
+                  up.x + 20.f, up.y + 34.f, g_theme.text[TEXT_PRIMARY]);
+        draw_text_ellipsis(ctx, FONT_BODY, g_updater.installed
+                               ? "Royal replaces itself in place when a newer build is published."
+                               : "Use Install for updates to let Royal manage its own versions.",
+                           up.x + 20.f, up.y + 56.f, up.w - 150.f, g_theme.text[TEXT_SECONDARY]);
+        UiCtx uc = {0};
+        Rect btn = rect(rect_right(up) - 120.f, up.y + 30.f, 100.f, 34.f);
+        if (ui_button(&uc, ctx, btn, g_updater.installed ? "Check now" : "Install",
+                      BTN_SECONDARY, ICON_DOWNLOAD)) {
+            updater_install_or_check();
+        }
+    }
 
     draw_pop_clip(ctx);
 }
