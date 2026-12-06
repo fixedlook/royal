@@ -1,0 +1,277 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install zig toolchain
+        run: |
+          pip install ziglang==0.17.1
+          python3 -m ziglang version
+
+      - name: Regenerate embedded assets
+        run: |
+          pip install pillow fonttools brotli
+          python3 tools/embed_assets.py
+          python3 tools/gen_version.py
+
+      - name: Build Royal.exe
+        run: ZIG=./tools/zig ./build.sh
+
+      - name: Verify PE metadata
+        run: |
+          python3 - <<'PY'
+          import struct, pathlib
+          data = pathlib.Path("build/Royal.exe").read_bytes()
+          pe = struct.unpack_from("<I", data, 0x3c)[0]
+          assert data[pe:pe+4] == b"PE\0\0", "not a PE file"
+          machine = struct.unpack_from("<H", data, pe+4)[0]
+          subsystem = struct.unpack_from("<H", data, pe+24+68)[0]
+          assert machine == 0x8664, "not x86-64"
+          assert subsystem == 2, "not a GUI executable"
+          print(f"Royal.exe OK: {len(data)/1024:.0f} KB, x86-64, GUI subsystem")
+          PY
+
+      # Without RT_MANIFEST the OS is free to treat the process as DPI-unaware
+      # and stretch a 96-DPI surface to the display, which blurs text, borders
+      # and icons -- but only above 100%, so it hides from anyone testing at
+      # 100%. build.sh already runs this; assert it in the log too.
+      - name: Verify DPI manifest
+        run: python3 tools/check_dpi_manifest.py build/Royal.exe
+
+      # The updater unpacks the release archive itself. v0.3.7 installed the zip
+      # as if it were the exe, so this path is covered directly against the real
+      # build that ships.
+      - name: Test the updater's zip reader
+        run: ZIG=./tools/zig ./tools/test_zip_extract.sh
+
+      - name: Upload Royal.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: Royal-windows-x64
+          path: build/Royal.exe
+          if-no-files-found: error
+
+      - name: Package Royal.exe for download
+        run: |
+          mkdir -p dist
+          cp build/Royal.exe dist/Royal.exe
+          (cd dist && zip -9 -q ../build/Royal-windows-x64.zip Royal.exe)
+          # The updater prefers a bare exe, and it matches on the asset *filename*,
+          # so stage it with the exact name we want on the release.
+          mkdir -p release
+          cp build/Royal.exe release/Royal.exe
+
+      # Publish a versioned release from VERSION, plus a rolling "latest" pointer.
+      #
+      # The updater reads /releases and picks the newest tag that looks like
+      # vX.Y.Z, so the tag MUST carry the version. Bump VERSION to publish.
+      - name: Read version
+        id: ver
+        run: echo "value=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        if: github.event_name == 'push' && github.ref_name != 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.value }}
+        run: |
+          tag="v${VERSION}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "build/Royal-windows-x64.zip#Royal-windows-x64.zip" "release/Royal.exe" --clobber
+          else
+            gh release create "$tag" \
+              "build/Royal-windows-x64.zip#Royal-windows-x64.zip" \
+              "release/Royal.exe" \
+              --target "$GITHUB_SHA" \
+              --title "Royal ${VERSION}" \
+              --notes "Royal ${VERSION}
+
+          Download \`Royal-windows-x64.zip\`, unzip it and run \`Royal.exe\`.
+          Once you press **Install** on the About screen, Royal updates itself
+          in place from this release channel and you will not need to download
+          it again."
+          fi
+          # Keep a rolling pointer for humans who use the old link.
+          gh release view preview >/dev/null 2>&1 || \
+            gh release create preview --prerelease --title "Royal preview" \
+              --notes "Rolling pointer to the newest build. See the versioned releases."
+          echo "published $tag"
+
+  interaction:
+    # Stills proved the UI *looked* right while nothing was clickable, so this job
+    # drives the real shell with a simulated mouse and asserts widgets respond.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up toolchain
+        run: |
+          sudo apt-get update
+          pip install ziglang==0.17.1
+          pip install pillow fonttools brotli
+
+      - name: Generate version and assets
+        run: |
+          python3 tools/embed_assets.py
+          python3 tools/gen_version.py
+
+      - name: Check the updater's safety invariants
+        run: python3 tools/check_updater_guards.py
+
+      - name: Check text legibility
+        run: python3 tools/check_contrast.py
+
+
+      - name: Build and run the interaction test
+        run: |
+          mkdir -p build
+          python3 -m ziglang cc -std=c11 -Isrc -O1 -o build/itest \
+            src/interaction_test_linux.c src/assets.c src/app.c src/draw.c \
+            src/theme.c src/ui.c src/ui_shell.c src/ui_panels.c src/data.c \
+            src/asset_data.c src/zlib_impl.c src/dwrite_glyph_stub.c \
+            src/updater.c src/updater_stub.c -lm
+          ./build/itest
+
+  smoke:
+    # Proves Royal.exe actually launches and paints under Wine before anyone
+    # downloads it. Uploads a screenshot of the real window.
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the built exe
+        uses: actions/download-artifact@v4
+        with:
+          name: Royal-windows-x64
+          path: build
+
+      - name: Install wine, virtual display and Pillow
+        run: |
+          sudo dpkg --add-architecture i386 || true
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wine64 xvfb
+          # The frame analysis below needs Pillow; the windows job installs it
+          # separately and this job cannot see that environment.
+          python3 -m pip install --quiet --break-system-packages pillow
+
+      - name: Run the app under Wine and have it save its own frame
+        run: |
+          export WINEDEBUG=-all
+          export DISPLAY=:99
+          Xvfb :99 -screen 0 1600x1000x24 >/dev/null 2>&1 &
+          sleep 2
+          # The exe renders the real Win32 path and dumps its framebuffer, so the
+          # test does not depend on window capture at all.
+          timeout 120 wine64 build/Royal.exe --screenshot build/smoke.bmp --size 1440x900 > build/wine.log 2>&1
+          echo "exit=$?"
+          echo "::notice ::$(tail -3 build/wine.log | tr '\n' ' ')"
+          ls -la build/smoke.bmp
+
+      - name: Check the frame is a real UI
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys, traceback
+          try:
+              from PIL import Image
+          except Exception:
+              traceback.print_exc()
+              pathlib.Path("build/smoke-stats.txt").write_text("PIL unavailable\n")
+              sys.exit(1)
+
+          stats_path = pathlib.Path("build/smoke-stats.txt")
+          lines, fails = [], []
+
+          def check(name, cond, detail):
+              lines.append(("PASS " if cond else "FAIL ") + name + ": " + detail)
+              if not cond:
+                  fails.append(name)
+
+          frame = pathlib.Path("build/smoke.bmp")
+          if not frame.exists():
+              check("frame written", False, "build/smoke.bmp missing")
+          else:
+              im = Image.open(frame).convert("RGB")
+              w, h = im.size
+              check("size", w >= 1000 and h >= 700, str(w) + "x" + str(h))
+
+              colors = im.getcolors(maxcolors=1 << 24) or []
+              colors.sort(reverse=True)
+              unique = len(colors)
+              # A real UI is rich but not photographic noise.
+              check("palette", 200 < unique < 200000, "unique=" + str(unique))
+
+              # Layout signature of the gold/glass design: a narrow glass nav bar
+              # across the top, a gold accent somewhere in the frame, and a
+              # genuinely dark backdrop below the content.
+              def mean_lum(box):
+                  px = list(im.crop(box).convert("L").getdata())
+                  return sum(px) / float(len(px))
+
+              bar = mean_lum((40, 20, w - 40, 66))          # floating nav pane
+              body = mean_lum((40, int(h * 0.55), w - 40, h - 12))
+              check("nav bar renders", bar > 4.0, "nav_lum=" + format(bar, ".1f"))
+              check("dark backdrop below", body < 60.0, "body_lum=" + format(body, ".1f"))
+
+              # Gold must be present. This smoke test only renders Overview, where
+              # gold covers ~2.4% of the frame (primary button, headline, nav pill).
+              # Sparser screens (About, Help) sit near 0.01%, so the threshold is
+              # deliberately tied to this one screen rather than the whole app.
+              gold = 0
+              for n, (r, g, b) in colors:
+                  if r > 150 and g > 120 and b < 140 and r - b > 55 and g - b > 25:
+                      gold += n
+              gold_frac = gold / float(w * h)
+              check("gold accent present", gold_frac > 0.004, "gold_frac=" + format(gold_frac, ".4f"))
+
+              # Glyph density: sparse screens (About) must still clear this.
+              lum = im.convert("L")
+              bright = sum(n for n, v in (lum.getcolors(256) or []) if v > 170)
+              frac = bright / float(w * h)
+              check("text present", frac > 0.0008, "bright_frac=" + format(frac, ".4f"))
+
+              if not fails:
+                  im.save("build/smoke.png")
+              for line in lines:
+                  print("::notice ::" + line)
+              print(("::notice ::verdict=PASS" if not fails else "::error ::verdict=FAIL " + ",".join(fails)))
+
+          stats_path.write_text("\n".join(lines) + "\n")
+          sys.exit(0 if not fails else 1)
+          PY
+
+      - name: Report in the job summary
+        if: always()
+        run: |
+          {
+            echo "## Smoke test"
+            echo '```'
+            cat build/smoke-stats.txt 2>/dev/null || echo "no stats written"
+            echo '```'
+            echo "Screenshot: \`Royal-smoke-screenshot\` artifact"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Royal-smoke-screenshot
+          path: |
+            build/smoke.png
+            build/smoke.bmp
+            build/smoke-stats.txt
+            build/wine.log
+          if-no-files-found: warn

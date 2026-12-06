@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <!--
+    Declare DPI awareness in the BINARY, not only from code.
+
+    The runtime call in platform_win32.c is still there as a fallback, but a
+    manifest is the only way to tell the OS before the process starts. Without
+    it there is a window in which DWM treats the app as DPI-unaware, and the
+    documented behaviour for an unaware process on a 125%/150% display is to
+    render it into a 96-DPI surface and stretch the result. That is a resample
+    of the whole window, so glyphs, 1px borders and icons all soften together.
+    It is also invisible at 100%, where the scale factor is 1.
+
+    PerMonitorV2 also gives correct behaviour when the window is dragged to a
+    second monitor with a different scale.
+
+    NOTE: no double hyphen may appear anywhere inside these comments. XML
+    forbids it, and the SxS loader rejects the whole manifest if it finds one,
+    which makes the exe fail to start with "side-by-side configuration is
+    incorrect" before any code runs. tools/check_dpi_manifest.py now parses this
+    file rather than merely grepping it, so that cannot ship again.
+  -->
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+    </windowsSettings>
+  </application>
+
+  <!-- Declare Windows 10/11 support so version-gated APIs do not lie about the
+       OS version. -->
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+      <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
+    </application>
+  </compatibility>
+</assembly>
