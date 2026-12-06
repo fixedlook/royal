@@ -88,73 +88,45 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386 || true
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends wine64 xvfb x11-apps xdotool imagemagick
+          sudo apt-get install -y --no-install-recommends wine64 xvfb
 
-      - name: Launch under Wine and screenshot
+      - name: Run the app under Wine and have it save its own frame
         run: |
           export WINEDEBUG=-all
           export DISPLAY=:99
-          Xvfb :99 -screen 0 1600x1000x24 &
+          Xvfb :99 -screen 0 1600x1000x24 >/dev/null 2>&1 &
           sleep 2
-          # Show what the X server actually has, in the annotation if needed.
-          xwininfo -root -tree > build/windows-before.txt || true
-          wine64 build/Royal.exe > build/wine.log 2>&1 &
-          APP_PID=$!
-          sleep 30
-          xwininfo -root -tree > build/windows-after.txt || true
-          WIN=$(xdotool search --name "Royal" 2>/dev/null | head -1 || true)
-          echo "window id: ${WIN:-none}"
-          if [ -n "${WIN:-}" ]; then
-            import -window "$WIN" build/smoke.png || import -window root build/smoke.png
-          else
-            import -window root build/smoke.png
-          fi
-          identify build/smoke.png || true
-          echo "::notice ::captured $(ls -la build/smoke.png | awk '{print $5" bytes"}')"
-          kill $APP_PID 2>/dev/null || true
+          # The exe renders the real Win32 path and dumps its framebuffer, so the
+          # test does not depend on window capture at all.
+          timeout 120 wine64 build/Royal.exe --screenshot build/smoke.bmp --size 1440x900 > build/wine.log 2>&1
+          echo "exit=$?"
+          echo "::notice ::$(tail -3 build/wine.log | tr '\n' ' ')"
+          ls -la build/smoke.bmp
 
-      - name: Check the window actually painted
+      - name: Check the frame is a real UI
         run: |
           python3 - <<'PY'
           import pathlib
           from PIL import Image
 
-          p = pathlib.Path("build/smoke.png")
-          stats = "no screenshot captured"
+          p = pathlib.Path("build/smoke.bmp")
+          stats = "no frame written"
           ok = False
           if p.exists():
               im = Image.open(p).convert("RGB")
               colors = im.getcolors(maxcolors=1 << 22) or []
               unique = len(colors)
-              biggest = max((c for _, c in colors), default=(0, 0, 0))
               non_black = sum(n for n, c in colors if sum(c) > 24)
               ratio = non_black / float(im.size[0] * im.size[1])
-              stats = (f"size={im.size[0]}x{im.size[1]} unique={unique} "
-                       f"dominant={biggest} non_black={ratio:.3f}")
-              ok = unique > 300 and ratio > 0.05
-          # Surface the numbers as an annotation so they are readable without
-          # log access, and fail the job when the window did not paint.
-          # Annotations need the one-line form: ::notice ::message
+              # The sidebar is near-black, the content is not: expect a mixed frame.
+              stats = f"size={im.size[0]}x{im.size[1]} unique={unique} non_black={ratio:.3f}"
+              ok = im.size[0] >= 1000 and unique > 500 and 0.15 < ratio < 0.995
+              im.save("build/smoke.png")
           print(("::notice ::" if ok else "::error ::") + stats)
 
-          wine = pathlib.Path("build/wine.log")
-          if wine.exists():
-              lines = wine.read_text(errors="replace").strip().splitlines()[-6:]
-              print("::notice ::wine: " + (" | ".join(lines)[:900] if lines else "empty"))
-
-          windows = pathlib.Path("build/windows-after.txt")
-          if windows.exists():
-              keep = [l.strip() for l in windows.read_text().splitlines() if l.strip()][:8]
-              print("::notice ::x-windows: " + (" | ".join(keep)[:900] if keep else "none"))
-
+          pathlib.Path("build/smoke-stats.txt").write_text(stats + "\n")
           print("::notice ::verdict=" + ("PASS" if ok else "FAIL"))
-          # Persist the numbers for the job summary (annotations are capped).
-          pathlib.Path("build/smoke-stats.txt").write_text(
-              stats + "\nwine: " + (wine.read_text(errors="replace")[-600:] if wine.exists() else "none")
-              + "\nx: " + (windows.read_text(errors="replace")[-600:] if windows.exists() else "none")
-          )
-          if not ok:
-              raise SystemExit(1)
+          raise SystemExit(0 if ok else 1)
           PY
 
       - name: Report in the job summary
@@ -172,5 +144,8 @@ jobs:
         if: always()
         with:
           name: Royal-smoke-screenshot
-          path: build/smoke.png
+          path: |
+            build/smoke.png
+            build/smoke.bmp
+            build/wine.log
           if-no-files-found: warn

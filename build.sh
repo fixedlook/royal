@@ -19,7 +19,7 @@ fi
 
 mkdir -p build
 
-SOURCES="src/main.c src/app.c src/assets.c src/draw.c src/theme.c src/ui.c src/ui_shell.c src/ui_panels.c src/data.c src/asset_data.c src/platform_win32.c src/zlib_impl.c src/royal.rc"
+SOURCES="src/main.c src/app.c src/assets.c src/draw.c src/theme.c src/ui.c src/ui_shell.c src/ui_panels.c src/data.c src/asset_data.c src/platform_win32.c src/zlib_impl.c src/bmp.c src/royal.rc"
 
 CFLAGS="-std=c11 -target x86_64-windows-gnu -Isrc -I."
 if [ "$MODE" = "debug" ]; then

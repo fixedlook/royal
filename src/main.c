@@ -7,6 +7,7 @@
 #include "ui.h"
 #include "ui_shell.h"
 #include "app.h"
+#include "bmp.h"
 
 #include <stdlib.h>
 #include <time.h>
@@ -25,8 +26,33 @@ static void sleep_ms(int ms) {
 #endif
 }
 
+typedef struct {
+    const char *screenshot;   // --screenshot <file.bmp>
+    int frames;               // --frames N (default 6 when screenshotting)
+    int width, height;        // --size WxH
+} Options;
+
+static Options parse_options(int argc, char **argv) {
+    Options o = { NULL, 0, 1440, 900 };
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
+            o.screenshot = argv[++i];
+        } else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
+            o.frames = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--size") == 0 && i + 1 < argc) {
+            int w = 0, h = 0;
+            if (sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w > 320 && h > 240) {
+                o.width = w;
+                o.height = h;
+            }
+        }
+    }
+    if (o.screenshot && o.frames <= 0) o.frames = 6;
+    return o;
+}
+
 int main(int argc, char **argv) {
-    (void)argc; (void)argv;
+    Options opt = parse_options(argc, argv);
     draw_init();
     if (!assets_load()) {
         fprintf(stderr, "royal: asset pack missing or invalid\n");
@@ -36,8 +62,8 @@ int main(int argc, char **argv) {
     // The window opens at the same size the first mockups were drawn at.
     PlatformConfig cfg = {
         .title = "Royal",
-        .width = 1440,
-        .height = 900,
+        .width = opt.width,
+        .height = opt.height,
         .dark_titlebar = true,
     };
     Platform *p = platform_create(&cfg);
@@ -72,6 +98,18 @@ int main(int argc, char **argv) {
             shell_frame(&ctx, window);
             ui_end();
             platform_end_frame(p, NULL);
+            if (opt.screenshot && frames >= opt.frames) {
+                // Self-test hook: prove the real renderer produced pixels.
+                if (!bmp_write_bgra32(opt.screenshot, fb.pixels, fb.width, fb.height, fb.stride)) {
+                    fprintf(stderr, "royal: could not write %s\n", opt.screenshot);
+                    platform_destroy(p);
+                    assets_free();
+                    return 2;
+                }
+                printf("royal: wrote %s (%dx%d)\n", opt.screenshot, fb.width, fb.height);
+                fflush(stdout);
+                platform_request_close(p);
+            }
         }
 
         frames++;
