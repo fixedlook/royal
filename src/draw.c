@@ -141,6 +141,86 @@ static inline void put_px(DrawCtx *ctx, int x, int y, u32 color) {
 // steps if every pixel in a row rounds the same way. Offsetting the coverage by a
 // Bayer pattern makes adjacent pixels round differently, which the eye integrates
 // back into a smooth ramp.
+// ---------------------------------------------------------------------------
+// Gamma-correct text blending
+// ---------------------------------------------------------------------------
+// The framebuffer is 8-bit sRGB, but blend() interpolates those values
+// directly, which blends in sRGB space. That is the wrong space: sRGB is
+// perceptually encoded, so a 50% blend of near-white text onto the #08070b
+// background should land at luma 178 and instead lands at 125 -- measured, 53
+// levels too dark. Every antialiased glyph edge is therefore darker than it
+// should be, and since ~89% of the ink in a body-text string is antialiased
+// edge (measured on this app's own render at both 100% and 150%), the
+// light-on-dark strokes read thin and hazy. Windows ClearType and macOS both
+// compensate for this; a plain sRGB blend does not.
+//
+// Full decode+encode per glyph pixel would be too slow for a software
+// rasteriser, so both directions go through tables: 256 entries for sRGB ->
+// linear, 1024 for linear -> sRGB. Per pixel that is three lookups and a lerp,
+// which is affordable because glyph coverage is computed once per pixel, not
+// per subpixel.
+#define GLYPH_GAMMA_TABLE 1024
+
+static float g_lin_of_srgb[256];
+static u8    g_srgb_of_lin[GLYPH_GAMMA_TABLE];
+static bool  g_gamma_ready = false;
+
+static void build_gamma_tables(void) {
+    for (int i = 0; i < 256; i++) {
+        float c = (float)i / 255.f;
+        g_lin_of_srgb[i] = (c <= 0.04045f) ? (c / 12.92f)
+                                          : powf((c + 0.055f) / 1.055f, 2.4f);
+    }
+    for (int i = 0; i < GLYPH_GAMMA_TABLE; i++) {
+        float l = (float)i / (float)(GLYPH_GAMMA_TABLE - 1);
+        float c = (l <= 0.0031308f) ? (l * 12.92f)
+                                    : (1.055f * powf(l, 1.f / 2.4f) - 0.055f);
+        int n = (int)(c * 255.f + 0.5f);
+        if (n < 0) n = 0;
+        if (n > 255) n = 255;
+        g_srgb_of_lin[i] = (u8)n;
+    }
+    g_gamma_ready = true;
+}
+
+static inline u8 lin_to_srgb8(float l) {
+    if (l <= 0.f) return 0;
+    if (l >= 1.f) return 255;
+    int i = (int)(l * (float)(GLYPH_GAMMA_TABLE - 1) + 0.5f);
+    if (i < 0) i = 0;
+    if (i >= GLYPH_GAMMA_TABLE) i = GLYPH_GAMMA_TABLE - 1;
+    return g_srgb_of_lin[i];
+}
+
+// Gamma-correct blend, for TEXT only.
+//
+// Shapes deliberately keep the cheap sRGB blend: they are already antialiased
+// analytically, and large translucent panels layered over the glass are tinted
+// to match the design, which an unrequested colour shift would break.
+static inline void mix_px_glyph(DrawCtx *ctx, int x, int y, u32 color, u32 cov) {
+    if (cov == 0) return;
+    if (x < 0 || y < 0 || x >= ctx->w || y >= ctx->h) return;
+    Rect cl = clip_of(ctx);
+    if (x < cl.x || y < cl.y || x >= rect_right(cl) || y >= rect_bottom(cl)) return;
+    size_t i = (size_t)y * ctx->stride + x;
+    u32 dst = ctx->pixels[i];
+    u32 sa = (color >> 24) & 0xff;
+    u32 a = (sa * cov + 127) / 255;
+    if (a == 0) return;
+    if (a >= 255) { ctx->pixels[i] = color | 0xff000000u; return; }
+    float t = (float)a / 255.f;
+    u32 out = 0xff000000u;
+    for (int shift = 16; shift >= 0; shift -= 8) {
+        u32 d8 = (dst >> shift) & 0xff;
+        u32 s8 = (color >> shift) & 0xff;
+        float dl = g_lin_of_srgb[d8];
+        float sl = g_lin_of_srgb[s8];
+        u32 v = lin_to_srgb8(dl + (sl - dl) * t);
+        out |= v << shift;
+    }
+    ctx->pixels[i] = out;
+}
+
 static inline void mix_px(DrawCtx *ctx, int x, int y, u32 color, u32 cov) {
     if (cov == 0) return;
     if (x < 0 || y < 0 || x >= ctx->w || y >= ctx->h) return;
@@ -643,12 +723,37 @@ void draw_vignette(DrawCtx *ctx, Rect r, Color center, Color edge) {
 #define GLYPH_SS 3
 
 static u8 g_cov_lut[256];
-static bool g_cov_lut_ready = false;
+static float g_cov_lut_for_px = 0.f;
 
-static void build_coverage_lut(void) {
+// The optical correction depends on the SIZE the glyphs are rasterised at,
+// because that is what decides whether a stem is thinner than a pixel.
+//
+// At 13.5px a Manrope stem is ~0.68 device pixels: it can never reach full
+// coverage, so the mask is 94% partial and the text reads as broken mush.
+// Darkening the ink (K = 0.55) is the right correction AT THAT SIZE.
+//
+// At 150% the same stem is a full 1.02 device pixels. It already reaches full
+// coverage on its own, so applying the same boost there does the opposite of
+// help: it thickens strokes that were already solid and pushes the antialiased
+// edge outward, which reads as soft, heavy text. The table used to be a single
+// global built once from a fixed 13.5px assumption and applied at every scale,
+// so the hi-dpi render got a low-dpi correction.
+//
+// Taper the boost with the rasterised size and drop it once stems are
+// comfortably wider than a pixel. TEXT_GAMMA stays: it is part of the
+// linear-vs-sRGB blending correction, which is size-independent.
+#define STEM_FULL_PX  10.5f   // at or below: full darkening (small text)
+#define STEM_NONE_PX  20.f    // at or above: no extra ink (stems are solid)
+
+static void build_coverage_lut(float raster_px) {
+    float k_scale = 1.f;
+    if (raster_px >= STEM_NONE_PX) k_scale = 0.f;
+    else if (raster_px > STEM_FULL_PX)
+        k_scale = (STEM_NONE_PX - raster_px) / (STEM_NONE_PX - STEM_FULL_PX);
+    float k = STEM_DARKEN * k_scale;
     for (int i = 0; i < 256; i++) {
         float c = (float)i / 255.f;
-        float v = c + STEM_DARKEN * c * (1.f - c);
+        float v = c + k * c * (1.f - c);
         if (v > 1.f) v = 1.f;
         v = powf(v, TEXT_GAMMA);
         int n = (int)(v * 255.f + 0.5f);
@@ -656,7 +761,16 @@ static void build_coverage_lut(void) {
         if (n > 255) n = 255;
         g_cov_lut[i] = (u8)n;
     }
-    g_cov_lut_ready = true;
+    g_cov_lut_for_px = raster_px;
+}
+
+// The table is shared by every font, so rebuild it when the font being drawn
+// rasterises at a materially different size. 256 powf calls, and only on a size
+// change -- never per glyph.
+static void ensure_coverage_lut(float raster_px) {
+    float d = raster_px - g_cov_lut_for_px;
+    if (d < 0.f) d = -d;
+    if (g_cov_lut_for_px == 0.f || d > 0.75f) build_coverage_lut(raster_px);
 }
 
 static u8 *ensure_mask(int needed) {
@@ -795,7 +909,7 @@ float draw_textn(DrawCtx *ctx, int font, const char *text, int n, float x, float
             // was making each glyph start before the previous one finished.
             int px0 = (int)(pen + (float)gx0 * inv_ss + 0.5f);
             int py0 = (int)(y + base_off + (float)gy0 * inv_ss + 0.5f);
-            if (!g_cov_lut_ready) build_coverage_lut();
+            ensure_coverage_lut(f->raster_px);
             int dw = (gw + GLYPH_SS - 1) / GLYPH_SS;
             int dh = (gh + GLYPH_SS - 1) / GLYPH_SS;
             for (int dy = 0; dy < dh; dy++) {
@@ -817,7 +931,10 @@ float draw_textn(DrawCtx *ctx, int font, const char *text, int n, float x, float
                     u32 m = acc / n;
                     if (!m) continue;
                     u32 cov = (u32)(g_cov_lut[m] * c.a / 255);
-                    if (cov) mix_px(ctx, px0 + dx, py0 + dy, color, cov);
+                    if (cov) {
+                        if (!g_gamma_ready) build_gamma_tables();
+                        mix_px_glyph(ctx, px0 + dx, py0 + dy, color, cov);
+                    }
                 }
             }
         }

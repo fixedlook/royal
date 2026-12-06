@@ -247,12 +247,23 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 static void enable_dark_titlebar(HWND hwnd) {
+    // DwmSetWindowAttribute is Windows 10 1809+ for the dark title bar and the
+    // corner preference is Windows 11 only. Calling it directly made it a static
+    // import, so on older Windows the loader aborts before main() with a missing
+    // entry point. Resolve it and keep the default title bar where unsupported.
+    typedef HRESULT (WINAPI *DwmSetAttrFn)(HWND, DWORD, LPCVOID, DWORD);
+    HMODULE dwm = GetModuleHandleW(L"dwmapi.dll");
+    if (!dwm) dwm = LoadLibraryW(L"dwmapi.dll");
+    if (!dwm) return;
+    DwmSetAttrFn set_attr = (DwmSetAttrFn)GetProcAddress(dwm, "DwmSetWindowAttribute");
+    if (!set_attr) return;
+
     BOOL dark = TRUE;
-    DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    set_attr(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
     // Rounded corners on Windows 11.
     enum { DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2 };
     int corner = DWMWCP_ROUND;
-    DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
+    set_attr(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
 }
 
 // DPI awareness must be set BEFORE any window exists.
@@ -373,7 +384,19 @@ Platform *platform_create(const PlatformConfig *cfg) {
 
     RECT cr;
     GetClientRect(hwnd, &cr);
-    p->scale = (float)GetDpiForWindow(hwnd) / 96.f;
+    // GetDpiForWindow is Windows 10 1607+. Calling it directly put it in the
+    // import table, and a missing import makes the loader refuse to start the
+    // exe at all -- on older Windows the app would not launch, so no DPI code
+    // could ever run. Resolve it at runtime; fall back to the system DPI while
+    // the window is still on the primary monitor.
+    {
+        typedef UINT (WINAPI *GetDpiForWindowFn)(HWND);
+        GetDpiForWindowFn get_dpi_for_window =
+            (GetDpiForWindowFn)GetProcAddress(user32, "GetDpiForWindow");
+        UINT wdpi = get_dpi_for_window ? get_dpi_for_window(hwnd) : dpi;
+        if (wdpi == 0) wdpi = dpi;
+        p->scale = (float)wdpi / 96.f;
+    }
     resize_buffers(p, cr.right - cr.left, cr.bottom - cr.top);
 
     p->cursors[0] = LoadCursor(NULL, IDC_ARROW);

@@ -31,3 +31,9 @@ BEGIN
 END
 
 IDI_APP ICON "assets/royal.ico"
+
+// DPI awareness must be declared in the binary. Resource type 24, ID 1, is the
+// one the loader reads before the process starts. Numeric 24 matters: writing
+// `RT_MANIFEST` here compiles to a NAMED resource type, and the loader only
+// looks for 24, so the manifest would be silently ignored.
+1 24 "src/royal.manifest"
