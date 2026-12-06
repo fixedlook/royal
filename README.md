@@ -12,10 +12,18 @@ You record the loop once. Royal replays it with clean timing, the Assistant prop
 
 Every push builds `Royal.exe`:
 
-1. Open the **[preview release](../../releases/tag/preview)** and download `Royal.exe`, or
+1. Open the **[preview release](../../releases/tag/preview)** and download `Royal-windows-x64.zip` (unzip it, then run `Royal.exe`), or
 2. Open **Actions → build → latest run → Artifacts → `Royal-windows-x64`**.
 
+Each push to a branch re-attaches a freshly built zip to that release, and a smoke job launches the exe under Wine on every build and verifies the window renders.
+
 It is a single self-contained executable (~1 MB). No .NET, no Electron, no installer, no runtime to install. Windows 10/11, x64.
+
+The exe can also render and save its own frame without a desktop session, which is how CI checks it:
+
+```
+Royal.exe --screenshot frame.bmp --size 1440x900
+```
 
 ## What works in this build
 

@@ -57,8 +57,7 @@ jobs:
           cp build/Royal.exe dist/Royal.exe
           (cd dist && zip -9 -q ../build/Royal-windows-x64.zip Royal.exe)
 
-      # Private repos cannot serve public release assets, so this step only
-      # applies once the repository is made public.
+      # Rolling preview build; every branch push refreshes the same asset.
       - name: Attach Royal.zip to the rolling preview release
         if: github.event_name == 'push' && github.ref_name != 'main'
         env:
