@@ -57,8 +57,10 @@ jobs:
           mkdir -p dist
           cp build/Royal.exe dist/Royal.exe
           (cd dist && zip -9 -q ../build/Royal-windows-x64.zip Royal.exe)
-          # The updater prefers a bare exe; ship one next to the zip.
-          cp build/Royal.exe build/Royal.exe.direct
+          # The updater prefers a bare exe, and it matches on the asset *filename*,
+          # so stage it with the exact name we want on the release.
+          mkdir -p release
+          cp build/Royal.exe release/Royal.exe
 
       # Publish a versioned release from VERSION, plus a rolling "latest" pointer.
       #
@@ -76,11 +78,11 @@ jobs:
         run: |
           tag="v${VERSION}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "build/Royal-windows-x64.zip#Royal-windows-x64.zip" "build/Royal.exe.direct#Royal.exe" --clobber
+            gh release upload "$tag" "build/Royal-windows-x64.zip#Royal-windows-x64.zip" "release/Royal.exe" --clobber
           else
             gh release create "$tag" \
               "build/Royal-windows-x64.zip#Royal-windows-x64.zip" \
-              "build/Royal.exe.direct#Royal.exe" \
+              "release/Royal.exe" \
               --target "$GITHUB_SHA" \
               --title "Royal ${VERSION}" \
               --notes "Royal ${VERSION}
