@@ -23,8 +23,10 @@ CHECKS = [
      "if (g_updater.state != UPDATE_READY || !g_job.file[0]) return;"),
     ("install_staged refuses to touch an unmanaged copy",
      '_stricmp(self, managed) != 0'),
-    ("relaunch only after the helper actually launched",
-     "if (ShellExecuteExA(&se)) {"),
+    # Quitting is now gated on the helper PROVING it started by writing its log,
+    # not merely on ShellExecuteEx returning success.
+    ("relaunch only after the helper proves it started",
+     "helper never wrote its log"),
     ("quit is gated on the relaunch argument",
      "if (relaunch) PostQuitMessage(0);"),
     ("running_managed is tracked as its own state",
@@ -35,8 +37,10 @@ CHECKS = [
      "g_updater.auto_apply && g_updater.running_managed"),
     ("unmanaged install hands over to the managed copy",
      'ShellExecuteA(NULL, "open", managed'),
+    # The backup is confirmed by the move itself succeeding (:have_lock), which
+    # is the only way to know the old file was released by Windows.
     ("previous build is kept as a backup",
-     "could not back up the current build"),
+     ":have_lock"),
     # Any early bail-out in the helper must jump to :launch, which is where the
     # current build is already in place -- so the app still opens.
     ("late failure leaves a launchable build",
@@ -45,6 +49,9 @@ CHECKS = [
      "ROLLBACK"),
 ]
 
+
+# The exact C literal that must exist for the helper path to survive spaces.
+NEEDLE = "snprintf(script_args, sizeof(script_args), " + chr(34) + "/c " + chr(92) + chr(34) + "%s" + chr(92) + chr(34) + chr(34)
 
 def main() -> int:
     if not SRC.exists():
@@ -111,6 +118,46 @@ def main() -> int:
     print(f"{'startup does not delete a staged update':<52} "
           f"{'ok' if keeps_stage else 'FAIL'}")
     ok &= keeps_stage
+
+    # The helper path must be quoted. %LOCALAPPDATA% is C:\Users\<name>\... and
+    # account names routinely contain a space; an unquoted path is split by
+    # cmd.exe, the helper dies before writing anything, and the app had already
+    # quit -- "it closes and never opens again".
+    import re as _re2
+    inst_code2 = _re2.sub(r"//[^\n]*", "", inst)
+    param_quoted = NEEDLE in inst_code2
+    print(f"{'helper path is quoted (spaces in profile)':<52} "
+          f"{'ok' if param_quoted else 'FAIL'}")
+    ok &= param_quoted
+
+    # Waiting for the old process must not rely on `tasklist | find "<pid>"`,
+    # which is a substring match (4568 also matches 14568) and, in other
+    # versions here, on tasklist's English status text.
+    no_pid_substring = 'find \"%lu\"' not in inst_code2
+    print(f"{'no substring PID matching in the helper':<52} "
+          f"{'ok' if no_pid_substring else 'FAIL'}")
+    ok &= no_pid_substring
+
+    # The swap must retry the move (filesystem tells us when the exe is free)
+    # rather than guess from process listings.
+    retries = ":swap" in inst_code2 and "goto swap" in inst_code2
+    print(f"{'swap retries until the exe is released':<52} "
+          f"{'ok' if retries else 'FAIL'}")
+    ok &= retries
+
+    # The app must not quit until the helper has proven it started. Without
+    # this the window closes first and any helper failure is invisible.
+    handshake = "helper never wrote its log" in inst_code2
+    print(f"{'quit waits for the helper to prove it started':<52} "
+          f"{'ok' if handshake else 'FAIL'}")
+    ok &= handshake
+
+    # Every failure route must end at :launch, which relaunches whatever is on
+    # disk, so the user is never left with no window.
+    launches = inst_code2.count("goto launch") >= 4
+    print(f"{'every failure path still relaunches':<52} "
+          f"{'ok' if launches else 'FAIL'}")
+    ok &= launches
 
     print("\nupdater guards ok" if ok else "\nUPDATER GUARD FAILURES")
     return 0 if ok else 1

@@ -20,6 +20,7 @@
 #include <winhttp.h>
 #include <shellapi.h>
 #include <ctype.h>
+#include <stdarg.h>
 
 #include "updater.h"
 #include "version.h"
@@ -40,6 +41,29 @@ Updater g_updater;
 
 static void set_status(const char *text) {
     lstrcpynA(g_updater.status, text, (int)sizeof(g_updater.status));
+}
+
+// The app's own trace of an update attempt, separate from the helper's log.
+//
+// The helper writes royal-update.log, but if the helper never starts there is no
+// log at all and the app has already quit -- which is indistinguishable from the
+// app simply crashing on exit. This file is written by the app before it commits
+// to quitting and updated by the next launch, so there is always a record.
+static void trace(const char *dir, const char *fmt, ...) {
+    char path[MAX_PATH];
+    snprintf(path, sizeof(path), "%s\\royal-trace.txt", dir);
+    FILE *f = fopen(path, "ab");
+    if (!f) return;
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    fprintf(f, "%04d-%02d-%02d %02d:%02d:%02d  ", st.wYear, st.wMonth, st.wDay,
+            st.wHour, st.wMinute, st.wSecond);
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fprintf(f, "\r\n");
+    fclose(f);
 }
 
 static void append(char *dst, size_t cap, const char *src) {
@@ -714,8 +738,27 @@ void updater_init(void) {
                           "The last update could not be installed. Try checking again.",
                           (int)sizeof(g_updater.last_result));
             }
-            DeleteFileA(logp);
+            // Consume the log by renaming it rather than deleting it. Deleting
+            // destroyed the only record of what a failed helper did; leaving it
+            // in place reports the same failure on every launch forever. A
+            // rename does both: reported once, still on disk to inspect.
+            char prevlog[MAX_PATH];
+            snprintf(prevlog, sizeof(prevlog), "%s\\royal-update.prev.log", dir);
+            DeleteFileA(prevlog);
+            MoveFileA(logp, prevlog);
         }
+    }
+
+    {
+        // Record what this launch found, after the previous attempt's outcome has
+        // been read -- so a failure that happened while no window was open is
+        // still visible here.
+        char mp[MAX_PATH];
+        snprintf(mp, sizeof(mp), "%s\\Royal.exe", dir);
+        trace(dir, "startup: version=%s running_managed=%d installed=%d staged=%s prev=%s",
+              ROYAL_VERSION, (int)g_updater.running_managed, (int)g_updater.installed,
+              path_exists(g_stage_exe) ? "yes" : "no",
+              g_updater.last_result[0] ? g_updater.last_result : "none");
     }
 
     load_prefs();
@@ -957,53 +1000,91 @@ static void install_staged(bool relaunch) {
     fprintf(f, "set LOG=\"%s\\royal-update.log\"\r\n", dir);
     fprintf(f, "echo Royal update helper starting > %%LOG%%\r\n");
 
-    // 1. wait for this process to exit
-    fprintf(f, ":wait\r\n");
-    fprintf(f, "tasklist /FI \"PID eq %lu\" 2>nul | find \"%lu\" >nul\r\n",
-            (unsigned long)pid, (unsigned long)pid);
-    fprintf(f, "if not errorlevel 1 (\r\n");
-    fprintf(f, "  timeout /t 1 /nobreak >nul\r\n");
-    fprintf(f, "  goto wait\r\n");
-    fprintf(f, ")\r\n");
-
-    // 2. the staged file must still be there and look like a build
+    // 1+2+3. Wait for the lock to clear, back up, swap -- by RETRYING THE MOVE.
+    //
+    // Every previous version of this helper tried to detect "has the old process
+    // exited?" and then act. That proxy was wrong in three different ways:
+    //
+    //   * `tasklist | find "<pid>"` is a substring match, so PID 4568 matched
+    //     14568 and unrelated columns; the loop could wait on a process that was
+    //     long gone, so nothing was ever swapped or relaunched.
+    //   * matching tasklist's "No tasks are running" text depends on the Windows
+    //     UI language, so it never matched on a non-English install.
+    //   * redirecting tasklist to a file does not help either -- it writes that
+    //     same INFO line to stdout, so the file is never empty.
+    //
+    // All three answered a question we do not care about. The only thing that
+    // matters is "can the live exe be replaced yet?", and the filesystem answers
+    // it directly: moving a running exe fails with a sharing violation. So
+    // attempt the move and retry while it fails. No tasklist, no PID parsing,
+    // no localisation, no guessing how long a startup takes.
     fprintf(f, "if not exist \"%s\" (\r\n", staged_exe);
     fprintf(f, "  echo FAILED: staged build is gone >> %%LOG%%\r\n");
     fprintf(f, "  goto launch\r\n");
     fprintf(f, ")\r\n");
-
-    // 3. keep the current build, then swap the verified one into place
-    fprintf(f, "if exist \"%s.old\" del /f /q \"%s.old\" >nul 2>&1\r\n", self, self);
-    fprintf(f, "move /y \"%s\" \"%s.old\" >nul 2>&1\r\n", self, self);
-    fprintf(f, "if not exist \"%s.old\" (\r\n", self);
-    fprintf(f, "  echo FAILED: could not back up the current build >> %%LOG%%\r\n");
+    fprintf(f, "for %%%%A in (\"%s\") do if %%%%~zA LSS 100000 (\r\n", staged_exe);
+    fprintf(f, "  echo FAILED: staged build is too small >> %%LOG%%\r\n");
     fprintf(f, "  goto launch\r\n");
     fprintf(f, ")\r\n");
+    fprintf(f, "set TRIES=0\r\n");
+    fprintf(f, ":swap\r\n");
+    fprintf(f, "if exist \"%s.old\" del /f /q \"%s.old\" >nul 2>&1\r\n", self, self);
+    fprintf(f, "move /y \"%s\" \"%s.old\" >nul 2>&1\r\n", self, self);
+    fprintf(f, "if exist \"%s.old\" goto have_lock\r\n", self);
+    fprintf(f, "set /a TRIES+=1\r\n");
+    fprintf(f, "if %%TRIES%% GEQ 60 (\r\n");
+    fprintf(f, "  echo FAILED: old process never released the exe >> %%LOG%%\r\n");
+    fprintf(f, "  goto launch\r\n");
+    fprintf(f, ")\r\n");
+    fprintf(f, "timeout /t 1 /nobreak >nul\r\n");
+    fprintf(f, "goto swap\r\n");
+    fprintf(f, ":have_lock\r\n");
+    fprintf(f, "echo Old build released, backup created >> %%LOG%%\r\n");
     fprintf(f, "move /y \"%s\" \"%s\" >nul 2>&1\r\n", staged_exe, self);
     fprintf(f, "if not exist \"%s\" (\r\n", self);
     fprintf(f, "  echo FAILED: could not move the staged build into place >> %%LOG%%\r\n");
-    fprintf(f, "  move /y \"%s.old\" \"%s\" >nul 2>&1\r\n", self, self);
-    fprintf(f, "  goto launch\r\n");
+    fprintf(f, "  goto failed\r\n");
+    fprintf(f, ")\r\n");
+    fprintf(f, "for %%%%A in (\"%s\") do if %%%%~zA LSS 100000 (\r\n", self);
+    fprintf(f, "  echo FAILED: installed build is too small >> %%LOG%%\r\n");
+    fprintf(f, "  goto failed\r\n");
     fprintf(f, ")\r\n");
     fprintf(f, "echo UPDATE OK >> %%LOG%%\r\n");
+    fprintf(f, "goto launch\r\n");
+    // Any failure after the backup exists must restore it.
+    fprintf(f, ":failed\r\n");
+    fprintf(f, "echo UPDATE FAILED >> %%LOG%%\r\n");
+    fprintf(f, "if not exist \"%s\" (\r\n", self);
+    fprintf(f, "  if exist \"%s.old\" move /y \"%s.old\" \"%s\" >nul 2>&1\r\n", self, self, self);
+    fprintf(f, ")\r\n");
+    fprintf(f, "goto launch\r\n");
 
     // 4. relaunch. The new build starts; if it dies immediately the old one is
     //    put back so the user is never left with an app that will not open.
     fprintf(f, ":launch\r\n");
     fprintf(f, "start \"\" \"%s\"\r\n", self);
     if (relaunch) {
-        fprintf(f, "set ROYAL_PID=\r\n");
-        fprintf(f, "for /f \"tokens=2 delims=,\" %%%%P in ('tasklist /FI \"IMAGENAME eq Royal.exe\" /FO CSV /NH 2^>nul ^| find \"Royal.exe\"') do set ROYAL_PID=%%%%~P\r\n");
-        fprintf(f, "if defined ROYAL_PID (\r\n");
-        fprintf(f, "  timeout /t 4 /nobreak >nul\r\n");
-        fprintf(f, "  tasklist /FI \"PID eq %%ROYAL_PID%%\" 2>nul | find \"%%ROYAL_PID%%\" >nul\r\n");
-        fprintf(f, "  if errorlevel 1 (\r\n");
-        fprintf(f, "    echo ROLLBACK: replacement exited early >> %%LOG%%\r\n");
-        fprintf(f, "    if exist \"%s.old\" (\r\n", self);
-        fprintf(f, "      move /y \"%s\" \"%s.bad\" >nul 2>&1\r\n", self, self);
-        fprintf(f, "      move /y \"%s.old\" \"%s\" >nul 2>&1\r\n", self, self);
-        fprintf(f, "      start \"\" \"%s\"\r\n", self);
-        fprintf(f, "    )\r\n");
+        // Give the new build time to come up. It used to be 4s, which is shorter
+        // than a cold start on a slow disk or an antivirus first-run scan, so a
+        // good update could be rolled back for no reason.
+        //
+        // Liveness is tested the same way the swap is: by what the filesystem
+        // says. Holding the exe open is what a running Royal.exe does, so trying
+        // to rename it is a reliable probe -- and unlike tasklist it does not
+        // depend on output format or UI language.
+        fprintf(f, "timeout /t 10 /nobreak >nul\r\n");
+        fprintf(f, "set ALIVE=\r\n");
+        fprintf(f, "move /y \"%s\" \"%s.probe\" >nul 2>&1\r\n", self, self);
+        fprintf(f, "if exist \"%s.probe\" (\r\n", self);
+        fprintf(f, "  move /y \"%s.probe\" \"%s\" >nul 2>&1\r\n", self, self);
+        fprintf(f, "  set ALIVE=1\r\n");
+        fprintf(f, ")\r\n");
+        fprintf(f, "if not defined ALIVE (\r\n");
+        fprintf(f, "  echo ROLLBACK: replacement is not running after 10s >> %%LOG%%\r\n");
+        fprintf(f, "  if exist \"%s.old\" (\r\n", self);
+        fprintf(f, "    move /y \"%s\" \"%s.bad\" >nul 2>&1\r\n", self, self);
+        fprintf(f, "    move /y \"%s.old\" \"%s\" >nul 2>&1\r\n", self, self);
+        fprintf(f, "    start \"\" \"%s\"\r\n", self);
         fprintf(f, "  )\r\n");
         fprintf(f, ")\r\n");
     }
@@ -1012,21 +1093,75 @@ static void install_staged(bool relaunch) {
 
     fclose(f);
 
+    // "/c" then the path, wrapped in quotes. A second pair of quotes would be
+    // wrong (cmd treats a doubled quote as an empty string), so the argument
+    // string is exactly: /c "<path>"
+    char script_args[MAX_PATH + 8];
+    snprintf(script_args, sizeof(script_args), "/c \"%s\"", script);
+
     SHELLEXECUTEINFOA se;
     memset(&se, 0, sizeof(se));
     se.cbSize = sizeof(se);
     se.fMask = SEE_MASK_FLAG_NO_UI;
     se.lpFile = "cmd.exe";
-    se.lpParameters = script;
+    // QUOTE THE SCRIPT PATH. This is not cosmetic: %LOCALAPPDATA% is
+    // C:\Users\<name>\AppData\Local and a great many Windows account names
+    // contain a space. An unquoted path is split by cmd.exe at the space, so it
+    // tried to run "C:\Users\John" with "Smith\AppData\..." as arguments,
+    // failed immediately, and wrote no log. The app had already quit by then,
+    // because ShellExecuteEx had succeeded -- it only started cmd.exe.
+    //
+    // That is the "closes and never opens again, still the old version" loop:
+    // the helper never ran, so nothing was ever swapped or relaunched.
+    se.lpParameters = script_args;
     se.lpVerb = "open";
     se.nShow = SW_HIDE;
-    if (ShellExecuteExA(&se)) {
-        set_status(relaunch ? "Restarting to finish the update…" : "Update will apply on exit");
-        if (relaunch) PostQuitMessage(0);
-    } else {
-        set_status("Could not start the update helper");
+    trace(dir, "handover: launching helper, script=\"%s\"", script);
+    trace(dir, "handover: args=\"%s\"", script_args);
+
+    if (!ShellExecuteExA(&se)) {
+        DWORD err = GetLastError();
+        trace(dir, "handover: ShellExecuteEx FAILED err=%lu -- staying open", (unsigned long)err);
+        snprintf(g_updater.status, sizeof(g_updater.status),
+                 "Could not start the update helper (error %lu). Nothing was changed.",
+                 (unsigned long)err);
         g_updater.state = UPDATE_FAILED;
+        return;
     }
+
+    trace(dir, "handover: ShellExecuteEx ok, waiting for the helper to prove it runs");
+
+    // Do not quit on faith.
+    //
+    // The helper proves itself by writing its first line to the log. If it does
+    // not appear within a couple of seconds, the swap is not going to happen and
+    // quitting would leave the user with a closed window, an unchanged app, and
+    // no explanation -- exactly the loop this release is fixing.
+    char logp[MAX_PATH];
+    snprintf(logp, sizeof(logp), "%s\\royal-update.log", dir);
+    DeleteFileA(logp);
+
+    // The helper's very first act is to create this file, so its existence is a
+    // positive signal that cmd.exe parsed the path and started the script.
+    bool started = false;
+    for (int i = 0; i < 40; i++) {           // ~2s, 50ms steps
+        if (path_exists(logp)) { started = true; break; }
+        Sleep(50);
+    }
+    if (started) trace(dir, "handshake: helper log appeared");
+
+    if (!started) {
+        trace(dir, "handover: helper never wrote its log -- staying open");
+        snprintf(g_updater.status, sizeof(g_updater.status),
+                 "The update helper did not start, so nothing was changed. "
+                 "Try again, or install manually from the release page.");
+        g_updater.state = UPDATE_FAILED;
+        return;
+    }
+
+    trace(dir, "handover: helper is running, quitting to let it swap");
+    set_status(relaunch ? "Restarting to finish the update…" : "Update will apply on exit");
+    if (relaunch) PostQuitMessage(0);
 }
 
 void updater_apply_and_relaunch(void) {
