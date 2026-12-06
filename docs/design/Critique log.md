@@ -5,6 +5,61 @@ still unproven. This is the note to read before proposing a redesign.
 
 ---
 
+## 2025-12-06 · v0.3.6 — "Update failed", and no way out of it
+
+**Reported as** a screenshot: `UPDATES / Update failed` in red, the status line
+"Updates only apply to the copy in %LOCALAPPDATA%\Royal", the button still
+reading "Check for updates", and a hint telling the user to go start a different
+file by hand.
+
+**Root cause**
+
+I tracked one fact — "updates are configured" — and needed two. Whether this
+*process* is the file updates replace is a separate question, and it decides
+everything. Without it:
+
+1. the downloaded copy read `installed=true` from prefs and auto-checked,
+2. it downloaded the whole release,
+3. it staged it,
+4. and only then hit a guard that refused to apply it.
+
+A full download spent to produce a refusal. Worse, the only control on screen
+retried the identical path, so the state was terminal. The user was told to go
+find a file that — because of the v0.3.4 copy semantics — may have been the
+broken one.
+
+**The fix**
+
+`running_managed` is now first-class, set at startup by comparing the running
+exe to the managed path:
+
+| situation | before | after |
+|---|---|---|
+| auto-check | runs, fails late | never starts |
+| download | full release fetched | none |
+| state label | "Update failed" (red) | "Not in update folder" (neutral) |
+| button | "Check for updates" → same error | "Move to update folder" |
+| outcome | dead end | copies itself, launches that copy, hands over |
+
+The quit is gated on the managed process actually starting; a failed launch keeps
+the window open with an explanation.
+
+**This reverses a v0.3.4 decision, deliberately**
+
+v0.3.4 refused to quit when running an unmanaged copy, because quitting blind was
+what bricked the app in v0.3.3. That was right about the *quit* and wrong about
+the *rest*: leaving the window open with no working action relocated the dead end
+rather than removing it. The quit is safe now precisely because it happens after
+the replacement is confirmed, not before.
+
+**Lesson**
+
+A guard that refuses to proceed must also offer the next step. "Refuse and
+explain" leaves the user exactly where they were; the error text made that look
+like information when it was really a dead end.
+
+---
+
 ## 2025-12-06 · v0.3.5 — "the text is still pixelated"
 
 **User report, after the geometry fix shipped**
