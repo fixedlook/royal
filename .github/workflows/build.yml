@@ -110,7 +110,7 @@ jobs:
             import -window root build/smoke.png
           fi
           identify build/smoke.png || true
-          echo "::notice title=capture::$(ls -la build/smoke.png | awk '{print $5" bytes"}')"
+          echo "::notice ::captured $(ls -la build/smoke.png | awk '{print $5" bytes"}')"
           kill $APP_PID 2>/dev/null || true
 
       - name: Check the window actually painted
@@ -134,19 +134,20 @@ jobs:
               ok = unique > 300 and ratio > 0.05
           # Surface the numbers as an annotation so they are readable without
           # log access, and fail the job when the window did not paint.
-          print(f"::{'notice' if ok else 'error'} title=smoke::{stats}")
+          # Annotations need the one-line form: ::notice ::message
+          print(("::notice ::" if ok else "::error ::") + stats)
 
           wine = pathlib.Path("build/wine.log")
           if wine.exists():
               lines = wine.read_text(errors="replace").strip().splitlines()[-6:]
-              print("::notice title=wine-log::" + (" | ".join(lines)[:900] if lines else "empty"))
+              print("::notice ::wine: " + (" | ".join(lines)[:900] if lines else "empty"))
 
           windows = pathlib.Path("build/windows-after.txt")
           if windows.exists():
               keep = [l.strip() for l in windows.read_text().splitlines() if l.strip()][:8]
-              print("::notice title=x-windows::" + (" | ".join(keep)[:900] if keep else "none"))
+              print("::notice ::x-windows: " + (" | ".join(keep)[:900] if keep else "none"))
 
-          print("::notice title=verdict::" + ("PASS" if ok else "FAIL"))
+          print("::notice ::verdict=" + ("PASS" if ok else "FAIL"))
           if not ok:
               raise SystemExit(1)
           PY
