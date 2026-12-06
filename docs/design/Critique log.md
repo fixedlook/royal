@@ -5,6 +5,97 @@ still unproven. This is the note to read before proposing a redesign.
 
 ---
 
+## 2025-12-06 · v0.3.9 — "pixelated/blurry, especially small text, thin borders, icons"
+
+**Reported as** a persistent softness across everything small, after several rounds
+of UI work that changed nothing. That "everything at once, uniformly" shape is the
+tell: text, hairlines and icons share no rasteriser, so a defect in all three is
+not a drawing defect. It is one surface being resampled.
+
+**Root cause: DPI awareness was declared after the window existed**
+
+```c
+line 276:  p_set_ctx(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+line 288:  RegisterClassExW(&wc);      /* awareness latches here     */
+line 323:  CreateWindowExW(...);
+line 332:  p->scale = GetDpiForWindow(hwnd) / 96.f;   /* always 1.0 */
+```
+
+Windows latches a process's DPI awareness at the first USER32 call that touches a
+window. Every call after that returns FALSE. The return value was not checked, so
+the app ran **DPI-unaware for its entire life**.
+
+Consequence on a 150 % display:
+
+| | value |
+|---|---|
+| virtual client area Windows reports | 960 × 600 (not 1440 × 900) |
+| `GetDpiForWindow` | 96 → `scale` = 1.0 |
+| glyph raster size | 15.5 px, in a buffer DWM will scale |
+| what the user sees | 960 × 600 bilinearly stretched to 1440 × 900 |
+
+Which is why text looked crunchy *and* borders looked soft *and* icons looked
+mushy, and why v0.3.5/v0.3.7 (size, supersampling, brightness) never fixed it:
+they were sharpening pixels that were about to be thrown away and resampled.
+
+**The fix**
+
+Declare awareness first, in a helper called before anything creates a window:
+
+1. `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` — Win10 1703+
+2. `SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE)` — Win8.1, via shcore
+3. `SetProcessDPIAware()` — Vista+ fallback
+
+All three resolved through `GetProcAddress`. Verified against the real import
+directory of the built exe: none of them (nor `GetDpiForSystem`,
+`AdjustWindowRectExForDpi`) are load-time imports, so the exe still starts on
+Windows older than the APIs it prefers.
+
+**Why this took three releases**
+
+The v0.3.7 note claimed the DPI fix. It scaled the *window request* by system DPI
+but awareness was still inactive, so the virtualised size was scaled again -- the
+change was not just ineffective, it compounded the error. Two half-fixes that
+individually look right and are only correct together.
+
+The regression test could not catch it either. It asserted that content reached
+the bottom of a 1.5× buffer, and a stretched buffer satisfies that perfectly. It
+passed through the entire bug.
+
+**The test now measures what resampling destroys**
+
+| | max neighbour step | strong-gradient pixels |
+|---|---|---|
+| correct render (native 1440×900 @ scale 1.5) | **147** | **5411** |
+| simulated DPI-unaware (960×600 @ 1.0, bilinear ×1.5) | 94 | 1391 |
+| threshold | ≥120 | ≥2500 |
+
+Both thresholds fail on the bug and pass on the fix, verified by running the
+simulation, not by assuming.
+
+**Scope discipline** — the brief was "do NOT redesign the layout, change colours".
+Two files changed (`platform_win32.c`, the test). The regenerated screenshots
+differ from the previous release in a single 8×6 region, which is the time-driven
+status dot.
+
+**Still unproven**
+
+- Real multi-monitor dragging between displays with different scales. The
+  `WM_DPICHANGED` path now sizes its own buffer instead of waiting for a
+  `WM_SIZE`, but a mixed-DPI desktop is not reproducible in this harness.
+- Whether the user's display is actually scaled at all. If it is 100 %, this bug
+  was latent and the blur had another cause -- but the fix is correct either way,
+  and the detail test now guards the case that was silently broken.
+
+**Lesson**
+
+Check the composition pipeline before tuning the renderer. Three releases were
+spent improving a surface that was being resampled on its way to the screen. The
+question to ask first is "does a pixel I write arrive at the display 1:1?" --
+everything about crispness is downstream of that answer.
+
+---
+
 ## 2025-12-06 · v0.3.8 — "it found it, restarted, and nothing updated"
 
 **Reported as** a sequence, not a screenshot: check for updates found one, the app
@@ -169,6 +260,15 @@ asymmetry is why comparing my screenshot to theirs was misleading for two rounds
 check that the signal exists — here the stroke was 0.68 px wide and there was
 nothing to make crisp. And when a user says they are not crazy, measure their
 image instead of trusting that the last release fixed it.
+
+> [!warning] Correction (v0.3.9)
+> The DPI bullet above — "window sizing used logical px at any DPI; now
+> DPI-scaled" — did not work. The process was never actually DPI-aware, because
+> `SetProcessDpiAwarenessContext` was called after the window was created, so
+> Windows had already latched the awareness. Scaling the window request on top of
+> an already-virtualised size compounded the error rather than fixing it.
+> Awareness is declared before any window now; see the v0.3.9 entry. The glyph
+> supersampling and body-size work in this release was real and still ships.
 
 ---
 
