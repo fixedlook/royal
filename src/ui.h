@@ -37,10 +37,12 @@ void ui_slider(UiCtx *c, DrawCtx *ctx, Rect r, float *value, float minv, float m
 // Panels.
 void ui_panel(DrawCtx *ctx, Rect r, Color fill, Color border, float radius);
 void ui_glass(DrawCtx *ctx, Rect r, float radius);
+void ui_glass_floater(DrawCtx *ctx, Rect r, float radius);
 void ui_section_label(DrawCtx *ctx, const char *text, Rect r);
 void ui_divider(DrawCtx *ctx, Rect r);
 void ui_badge(DrawCtx *ctx, Rect r, const char *label, Color tone);
-void ui_stat_card(UiCtx *c, DrawCtx *ctx, Rect r, const char *label, const char *value, const char *hint, IconId icon, Color accent);
+void ui_stat_card(UiCtx *c, DrawCtx *ctx, Rect r, const char *label, const char *value,
+                  const char *hint, const float *spark, int spark_n, Color accent);
 void ui_kbd(DrawCtx *ctx, const char *label, float x, float y, Color tone);
 
 // Tooltip queue — drawn last so it floats over everything.

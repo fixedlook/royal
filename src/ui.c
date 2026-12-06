@@ -40,8 +40,9 @@ bool ui_button(UiCtx *c, DrawCtx *ctx, Rect r, const char *label, ButtonStyle st
         text = g_theme.accent_text;
         break;
     case BTN_SECONDARY:
-        fill = down ? g_theme.surface_lo : (hov ? g_theme.surface_hi : g_theme.surface);
-        border = hov ? g_theme.line_strong : g_theme.line;
+        fill = down ? color_a(rgba(255, 255, 255, 10), 255)
+                    : (hov ? color_a(rgba(255, 255, 255, 16), 255) : rgba(255, 255, 255, 8));
+        border = hov ? g_theme.line_strong : g_theme.glass_edge;
         text = g_theme.text[TEXT_PRIMARY];
         break;
     case BTN_DANGER:
@@ -51,8 +52,8 @@ bool ui_button(UiCtx *c, DrawCtx *ctx, Rect r, const char *label, ButtonStyle st
         break;
     case BTN_GHOST:
     default:
-        fill = down ? g_theme.surface_hi : (hov ? g_theme.surface : rgba(0, 0, 0, 0));
-        border = rgba(0, 0, 0, 0);
+        fill = down ? rgba(255, 255, 255, 12) : (hov ? rgba(255, 255, 255, 7) : rgba(0, 0, 0, 0));
+        border = hov ? g_theme.glass_edge : rgba(0, 0, 0, 0);
         text = hov ? g_theme.text[TEXT_PRIMARY] : g_theme.text[TEXT_SECONDARY];
         break;
     }
@@ -61,8 +62,11 @@ bool ui_button(UiCtx *c, DrawCtx *ctx, Rect r, const char *label, ButtonStyle st
         text = g_theme.text[TEXT_FAINT];
         border = g_theme.line;
     }
-    if (hov && style == BTN_PRIMARY) {
-        draw_round_rect_shadow(ctx, r, g_theme.radius_md, 18.f, color_a(g_theme.accent, 24));
+    if (style == BTN_PRIMARY) {
+        // Gold casts light: a soft bloom under the button, wider on hover.
+        Color glow = g_theme.gold_glow;
+        glow.a = (u8)(hov ? 90 : 56);
+        draw_round_rect_shadow_off(ctx, r, g_theme.radius_md, hov ? 26.f : 20.f, 8.f, glow);
     }
     draw_round_rect_ex(ctx, r, g_theme.radius_md, fill, border, 1.f);
 
@@ -89,7 +93,8 @@ bool ui_icon_button(UiCtx *c, DrawCtx *ctx, Rect r, IconId icon, Color tone, con
     if (hov && g_input.mouse_down) c->pressed = true;
     if (!g_input.mouse_down) c->pressed = false;
     if (hov || down) {
-        draw_round_rect(ctx, r, g_theme.radius_sm, down ? g_theme.surface_hi : g_theme.surface);
+        draw_round_rect(ctx, r, g_theme.radius_sm,
+                        down ? rgba(255, 255, 255, 14) : rgba(255, 255, 255, 7));
     }
     Color t = hov ? g_theme.text[TEXT_PRIMARY] : tone;
     Rect ib = rect(r.x + r.w * 0.5f - 8.f, r.y + r.h * 0.5f - 8.f, 16.f, 16.f);
@@ -114,8 +119,9 @@ bool ui_toggle(UiCtx *c, DrawCtx *ctx, Rect r, bool *value) {
     float h = fminf(22.f, r.h);
     float w = 38.f;
     Rect track = rect(r.x, r.y + (r.h - h) * 0.5f, w, h);
-    Color track_c = *value ? g_theme.accent : g_theme.surface_hi;
-    draw_round_rect_ex(ctx, track, h * 0.5f, track_c, *value ? rgba(0,0,0,0) : g_theme.line_strong, 1.f);
+    Color track_c = *value ? g_theme.accent : rgba(255, 255, 255, 14);
+    if (*value) draw_circle(ctx, track.x + track.w * 0.5f, track.y + h * 0.5f, h * 0.9f, color_a(g_theme.accent, 34));
+    draw_round_rect_ex(ctx, track, h * 0.5f, track_c, *value ? rgba(0,0,0,0) : g_theme.glass_edge, 1.f);
     float knob_r = h * 0.5f - 3.f;
     float knob_x = *value ? rect_right(track) - h * 0.5f : track.x + h * 0.5f;
     draw_circle(ctx, knob_x, track.y + h * 0.5f, knob_r, *value ? g_theme.accent_text : g_theme.text[TEXT_SECONDARY]);
@@ -131,18 +137,21 @@ bool ui_nav_item(UiCtx *c, DrawCtx *ctx, Rect r, IconId icon, const char *label,
     if (!g_input.mouse_down) c->pressed = false;
 
     if (selected) {
-        draw_round_rect(ctx, r, g_theme.radius_md, rgba(255, 255, 255, 10));
-        // left marker
-        draw_round_rect(ctx, rect(r.x, r.y + r.h * 0.5f - 8.f, 2.5f, 16.f), 2.f, g_theme.accent);
+        // Gold pill, plus a solid underbar that bleeds past the pill's bottom edge.
+        draw_round_rect(ctx, r, r.h * 0.5f, color_a(g_theme.accent, 26));
+        draw_round_rect_shadow_off(ctx, r, r.h * 0.5f, 16.f, 6.f, color_a(g_theme.accent, 30));
+        draw_round_rect(ctx, rect(r.x + r.w * 0.34f, rect_bottom(r) - 2.f, r.w * 0.32f, 2.f),
+                       1.f, g_theme.accent);
     } else if (hov) {
-        draw_round_rect(ctx, r, g_theme.radius_md, rgba(255, 255, 255, 5));
+        draw_round_rect(ctx, r, r.h * 0.5f, rgba(255, 255, 255, 9));
     }
-    Color tone = selected ? g_theme.text[TEXT_PRIMARY] : (hov ? g_theme.text[TEXT_SECONDARY] : g_theme.text[TEXT_MUTED]);
-    float ix = compact ? r.x + (r.w - 18.f) * 0.5f : r.x + 14.f;
-    draw_icon(ctx, icon, rect(ix, r.y + r.h * 0.5f - 9.f, 18.f, 18.f), tone, 1.5f);
+    Color tone = selected ? g_theme.accent : (hov ? g_theme.text[TEXT_PRIMARY] : g_theme.text[TEXT_MUTED]);
     if (!compact) {
         float th = draw_font_line_height(FONT_BODY_MED);
-        draw_text(ctx, FONT_BODY_MED, label, r.x + 44.f, r.y + r.h * 0.5f - th * 0.5f, tone);
+        draw_text_center(ctx, FONT_BODY_MED, label, r, tone);
+    } else {
+        float ix = r.x + (r.w - 18.f) * 0.5f;
+        draw_icon(ctx, icon, rect(ix, r.y + r.h * 0.5f - 9.f, 18.f, 18.f), tone, 1.5f);
     }
     return clicked;
 }
@@ -155,7 +164,8 @@ bool ui_tab(UiCtx *c, DrawCtx *ctx, Rect r, const char *label, bool selected) {
     if (hov && g_input.mouse_down) c->pressed = true;
     if (!g_input.mouse_down) c->pressed = false;
     if (selected) {
-        draw_round_rect(ctx, r, g_theme.radius_sm, g_theme.surface_hi);
+        draw_round_rect(ctx, rect(r.x + r.w * 0.2f, rect_bottom(r) - 2.f, r.w * 0.6f, 2.f),
+                       1.f, g_theme.accent);
     }
     Color tone = selected ? g_theme.text[TEXT_PRIMARY] : (hov ? g_theme.text[TEXT_SECONDARY] : g_theme.text[TEXT_MUTED]);
     draw_text_center(ctx, FONT_BODY, label, r, tone);
@@ -175,11 +185,13 @@ bool ui_segmented(UiCtx *c, DrawCtx *ctx, Rect r, const char *const *labels, int
         if (hov && g_input.mouse_down) c->pressed = true;
         if (!g_input.mouse_down) c->pressed = false;
         if (*selected == i) {
-            draw_round_rect(ctx, rect_inset(sr, 2.f), g_theme.radius_sm - 1.f, g_theme.surface_hi);
+            Rect sel = rect_inset(sr, 2.f);
+            draw_round_rect_ex(ctx, sel, g_theme.radius_sm - 1.f,
+                               color_a(g_theme.accent, 22), color_a(g_theme.accent, 60), 1.f);
         } else if (hov) {
             draw_round_rect(ctx, rect_inset(sr, 2.f), g_theme.radius_sm - 1.f, rgba(255, 255, 255, 4));
         }
-        Color tone = (*selected == i) ? g_theme.text[TEXT_PRIMARY] : g_theme.text[TEXT_MUTED];
+        Color tone = (*selected == i) ? g_theme.accent : g_theme.text[TEXT_MUTED];
         draw_text_center(ctx, FONT_BODY, labels[i], sr, tone);
         if (click) { *selected = i; changed = true; }
     }
@@ -196,19 +208,26 @@ void ui_slider(UiCtx *c, DrawCtx *ctx, Rect r, float *value, float minv, float m
     }
     if (!g_input.mouse_down) c->active = false;
     float cy = r.y + r.h * 0.5f;
-    draw_round_rect(ctx, rect(r.x, cy - 2.f, r.w, 4.f), 2.f, g_theme.surface_hi);
+    draw_round_rect(ctx, rect(r.x, cy - 2.f, r.w, 4.f), 2.f, rgba(255, 255, 255, 14));
     draw_round_rect(ctx, rect(r.x, cy - 2.f, r.w * t, 4.f), 2.f, g_theme.accent);
-    draw_circle(ctx, r.x + r.w * t, cy, c->active ? 8.f : (hov ? 7.f : 6.f), g_theme.text[TEXT_PRIMARY]);
+    float kr = c->active ? 8.f : (hov ? 7.f : 6.f);
+    draw_circle(ctx, r.x + r.w * t, cy, kr + 4.f, color_a(g_theme.accent, c->active ? 46 : 24));
+    draw_circle(ctx, r.x + r.w * t, cy, kr, g_theme.text[TEXT_PRIMARY]);
 }
 
 void ui_panel(DrawCtx *ctx, Rect r, Color fill, Color border, float radius) {
-    draw_round_rect_shadow(ctx, r, radius, 26.f, rgba(0, 0, 0, 40));
-    draw_round_rect_ex(ctx, r, radius, fill, border, 1.f);
+    // Panes are glass by default; pass an opaque fill only for recessed wells.
+    draw_glass_pane(ctx, r, radius, fill, border, g_theme.glass_hi);
 }
 
 void ui_glass(DrawCtx *ctx, Rect r, float radius) {
-    draw_round_rect_shadow(ctx, r, radius, 30.f, rgba(0, 0, 0, 60));
-    draw_round_rect_ex(ctx, r, radius, g_theme.glass, g_theme.glass_edge, 1.f);
+    draw_glass_pane(ctx, r, radius, g_theme.glass, g_theme.glass_edge, g_theme.glass_hi);
+}
+
+void ui_glass_floater(DrawCtx *ctx, Rect r, float radius) {
+    draw_round_rect_shadow_off(ctx, r, radius, 34.f, 14.f, rgba(0, 0, 0, 120));
+    draw_round_rect_ex(ctx, r, radius, g_theme.float_panel, g_theme.float_edge, 1.f);
+    draw_round_rect(ctx, rect(r.x + radius * 0.6f, r.y + 1.f, r.w - radius * 1.2f, 1.f), 1.f, g_theme.glass_hi);
 }
 
 void ui_section_label(DrawCtx *ctx, const char *text, Rect r) {
@@ -235,30 +254,42 @@ void ui_divider(DrawCtx *ctx, Rect r) {
 }
 
 void ui_badge(DrawCtx *ctx, Rect r, const char *label, Color tone) {
-    draw_round_rect(ctx, r, r.h * 0.5f, color_a(tone, 26));
+    draw_round_rect_ex(ctx, r, r.h * 0.5f, color_a(tone, 24), color_a(tone, 54), 1.f);
     draw_text_center(ctx, FONT_MONO, label, r, tone);
 }
 
 void ui_kbd(DrawCtx *ctx, const char *label, float x, float y, Color tone) {
     float w = draw_text_width(ctx, FONT_MONO, label) + 14.f;
     Rect r = rect(x, y, w, 20.f);
-    draw_round_rect_ex(ctx, r, 5.f, rgba(255, 255, 255, 5), color_a(tone, 60), 1.f);
+    draw_round_rect_ex(ctx, r, 6.f, rgba(255, 255, 255, 8), rgba(255, 255, 255, 26), 1.f);
+    draw_round_rect(ctx, rect(r.x + 4.f, r.y + 1.f, r.w - 8.f, 1.f), 1.f, rgba(255, 255, 255, 18));
     draw_text_center(ctx, FONT_MONO, label, r, tone);
 }
 
-void ui_stat_card(UiCtx *c, DrawCtx *ctx, Rect r, const char *label, const char *value, const char *hint, IconId icon, Color accent) {
+void ui_stat_card(UiCtx *c, DrawCtx *ctx, Rect r, const char *label, const char *value,
+                  const char *hint, const float *spark, int spark_n, Color accent) {
     (void)c;
     bool hov = hover(r);
-    ui_panel(ctx, r, hov ? g_theme.surface_hi : g_theme.surface, g_theme.line, g_theme.radius_lg);
-    // accent hairline on top-left
-    draw_round_rect(ctx, rect(r.x + 18.f, r.y + 18.f, 3.f, 14.f), 2.f, accent);
-    draw_text(ctx, FONT_MONO, label, r.x + 30.f, r.y + 18.f, g_theme.text[TEXT_MUTED]);
-    draw_text(ctx, FONT_DISPLAY_MD, value, r.x + 30.f, r.y + 42.f, g_theme.text[TEXT_PRIMARY]);
-    if (hint) {
-        draw_text(ctx, FONT_BODY, hint, r.x + 30.f, rect_bottom(r) - 28.f, g_theme.text[TEXT_FAINT]);
+    draw_glass_pane(ctx, r, g_theme.radius_lg, g_theme.glass, g_theme.glass_edge, g_theme.glass_hi);
+    if (hov) {
+        // A gold wash on hover, clipped to the pane's rounding.
+        draw_push_clip(ctx, rect_inset(r, 1.f));
+        draw_round_rect(ctx, rect_inset(r, 1.f), g_theme.radius_lg - 1.f, color_a(g_theme.accent, 7));
+        draw_pop_clip(ctx);
     }
-    if (icon) {
-        draw_icon(ctx, icon, rect(rect_right(r) - 42.f, r.y + 18.f, 18.f, 18.f), g_theme.text[TEXT_FAINT], 1.4f);
+    draw_text(ctx, FONT_MONO, label, r.x + 20.f, r.y + 18.f, g_theme.text[TEXT_FAINT]);
+    draw_text(ctx, FONT_DISPLAY_MD, value, r.x + 20.f, r.y + 34.f, g_theme.text[TEXT_PRIMARY]);
+    if (hint) {
+        draw_text(ctx, FONT_BODY, hint, r.x + 20.f, r.y + 66.f, g_theme.text[TEXT_MUTED]);
+    }
+    if (spark && spark_n >= 2) {
+        // The chart lives in the bottom strip and must never touch the hint line.
+        float top = r.y + 86.f;
+        float avail = rect_bottom(r) - 16.f - top;
+        if (avail >= 14.f) {
+            Rect chart = rect(r.x + 20.f, top, r.w - 40.f, fminf(avail, 34.f));
+            draw_sparkline(ctx, chart, spark, spark_n, accent, color_a(accent, 44));
+        }
     }
 }
 
@@ -268,7 +299,6 @@ void ui_tooltip_flush(DrawCtx *ctx) {
     float h = 26.f;
     float x = g_tooltip_x - w * 0.5f;
     float y = g_tooltip_y;
-    draw_round_rect_shadow(ctx, rect(x, y, w, h), 7.f, 12.f, rgba(0, 0, 0, 120));
-    draw_round_rect_ex(ctx, rect(x, y, w, h), 7.f, rgba(30, 31, 34, 250), g_theme.line_strong, 1.f);
+    ui_glass_floater(ctx, rect(x, y, w, h), 8.f);
     draw_text_center(ctx, FONT_BODY, g_tooltip, rect(x, y, w, h), g_theme.text[TEXT_PRIMARY]);
 }

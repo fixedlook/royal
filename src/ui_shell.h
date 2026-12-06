@@ -7,6 +7,9 @@
 // Draws the full app for one frame inside `fb`.
 void shell_frame(DrawCtx *ctx, Rect window);
 
+// Brand spiral, drawn procedurally; shared with the About card.
+void draw_logo_mark_public(DrawCtx *ctx, Rect r, float t);
+
 // Exposed so main can pick a sensible minimum window size.
 float shell_min_width(void);
 float shell_min_height(void);

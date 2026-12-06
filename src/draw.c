@@ -234,6 +234,141 @@ void draw_round_rect_shadow(DrawCtx *ctx, Rect r, float radius, float spread, Co
     }
 }
 
+void draw_round_rect_shadow_off(DrawCtx *ctx, Rect r, float radius, float spread, float dy, Color c) {
+    if (c.a == 0 || spread <= 0.f) return;
+    // Same falloff as draw_round_rect_shadow, but evaluates the SDF against the rect
+    // shifted up by `dy` so the shadow pools below the pane.
+    Rect src = rect(r.x, r.y - dy, r.w, r.h);
+    Rect outer = rect_grow(src, spread);
+    Rect cl = clip_of(ctx);
+    int x0 = imax((int)floorf(outer.x), (int)cl.x);
+    int y0 = imax((int)floorf(outer.y), (int)cl.y);
+    int x1 = imin((int)ceilf(rect_right(outer)), (int)ceilf(rect_right(cl)));
+    int y1 = imin((int)ceilf(rect_bottom(outer)), (int)ceilf(rect_bottom(cl)));
+    x0 = imax(x0, 0); y0 = imax(y0, 0); x1 = imin(x1, ctx->w); y1 = imin(y1, ctx->h);
+    u32 color = color_to_u32(c);
+    for (int y = y0; y < y1; y++) {
+        u32 *line = ctx->pixels + (size_t)y * ctx->stride;
+        for (int x = x0; x < x1; x++) {
+            float d = sd_round_rect(x + 0.5f, y + 0.5f, src, radius);
+            if (d <= 0.f) continue;
+            float t = clampf(d / spread, 0.f, 1.f);
+            float f = (1.f - t) * (1.f - t);
+            u32 a = (u32)(c.a * f);
+            if (a) line[x] = blend(line[x], color, a);
+        }
+    }
+}
+
+void draw_glass_pane(DrawCtx *ctx, Rect r, float radius, Color fill, Color edge, Color top_hi) {
+    float rad = fminf(radius, fminf(r.w, r.h) * 0.5f);
+    draw_round_rect_shadow_off(ctx, r, rad, 26.f, 10.f, rgba(0, 0, 0, 70));
+    draw_round_rect_ex(ctx, r, rad, fill, edge, 1.f);
+    if (top_hi.a) {
+        // A 1px arc along the top inner edge, faded at both ends so it never
+        // looks like a hard second border.
+        float inset = 1.f;
+        float w = r.w - inset * 2.f - rad * 1.4f;
+        if (w > 2.f) {
+            float x = r.x + inset + rad * 0.7f;
+            float y = r.y + inset;
+            Rect bar = rect(x, y, w, 1.f);
+            draw_push_clip(ctx, rect(r.x + inset, r.y + inset, r.w - inset * 2.f, 2.f));
+            // centre segment is brightest
+            draw_rect(ctx, rect(bar.x + bar.w * 0.18f, y, bar.w * 0.64f, 1.f), top_hi);
+            draw_rect(ctx, rect(bar.x, y, bar.w * 0.18f, 1.f), color_a(top_hi, (u8)(top_hi.a / 3)));
+            draw_rect(ctx, rect(bar.x + bar.w * 0.82f, y, bar.w * 0.18f, 1.f), color_a(top_hi, (u8)(top_hi.a / 3)));
+            draw_pop_clip(ctx);
+        }
+    }
+}
+
+void draw_specular_sweep(DrawCtx *ctx, Rect r, float radius, Color tint) {
+    // Diagonal band of light across the upper-left. Cheap: a few stacked, very
+    // low-alpha parallelograms clipped to the pane.
+    if (tint.a == 0) return;
+    draw_push_clip(ctx, r);
+    int steps = 14;
+    for (int i = 0; i < steps; i++) {
+        float t = i / (float)steps;
+        float x = r.x - r.w * 0.1f + r.w * 0.62f * t;
+        float w = r.w * 0.05f;
+        Color c = color_a(tint, (u8)(tint.a * (1.f - t) * 0.5f));
+        draw_rect(ctx, rect(x, r.y, w, r.h * 0.9f), c);
+    }
+    draw_pop_clip(ctx);
+    (void)radius;
+}
+
+void draw_bloom(DrawCtx *ctx, float cx, float cy, float radius_x, float radius_y, Color c) {
+    // Radial falloff built from concentric ellipses — no per-pixel sqrt cost
+    // beyond what the software renderer already pays.
+    int steps = 26;
+    for (int i = steps; i >= 1; i--) {
+        float t = i / (float)steps;          // 1 = outer
+        float rx = radius_x * t;
+        float ry = radius_y * t;
+        u8 a = (u8)(c.a * (1.f - t) * (1.f - t) * 0.42f);
+        if (!a) continue;
+        Rect rr = rect(cx - rx, cy - ry, rx * 2.f, ry * 2.f);
+        draw_round_rect(ctx, rr, fminf(rx, ry), color_a(c, a));
+    }
+}
+
+void draw_sparkline(DrawCtx *ctx, Rect r, const float *pts, int n, Color stroke, Color fill) {
+    if (n < 2) return;
+    float step = r.w / (float)(n - 1);
+    #define SP_X(i) (r.x + step * (float)(i))
+    #define SP_Y(i) (rect_bottom(r) - clampf(pts[i], 0.f, 1.f) * r.h)
+    // Area fill: a few wide columns per segment so no hairline seams show.
+    for (int seg = 0; seg < n - 1; seg++) {
+        for (int k = 0; k < 3; k++) {
+            float t0 = k / 3.f, t1 = (k + 1) / 3.f;
+            float xa = mixf(SP_X(seg), SP_X(seg + 1), t0);
+            float xb = mixf(SP_X(seg), SP_X(seg + 1), t1);
+            float ya = mixf(SP_Y(seg), SP_Y(seg + 1), t0);
+            float yb = mixf(SP_Y(seg), SP_Y(seg + 1), t1);
+            float top = fminf(ya, yb);
+            float h = rect_bottom(r) - top;
+            if (h <= 0.f) continue;
+            draw_rect(ctx, rect(xa, top, xb - xa + 1.f, h), fill);
+        }
+    }
+    for (int i = 0; i < n - 1; i++) {
+        draw_line(ctx, SP_X(i), SP_Y(i), SP_X(i + 1), SP_Y(i + 1), 1.6f, stroke);
+    }
+    #undef SP_X
+    #undef SP_Y
+}
+
+void draw_bars(DrawCtx *ctx, Rect r, const float *vals, int n, int highlight, Color bar, Color hi) {
+    if (n <= 0) return;
+    float gap = 6.f;
+    float bw = (r.w - gap * (n - 1)) / (float)n;
+    if (bw < 3.f) { gap = 2.f; bw = (r.w - gap * (n - 1)) / (float)n; }
+    for (int i = 0; i < n; i++) {
+        float v = clampf(vals[i], 0.f, 1.f);
+        float h = fmaxf(3.f, v * r.h);
+        Rect b = rect(r.x + (bw + gap) * i, rect_bottom(r) - h, bw, h);
+        draw_round_rect(ctx, b, fminf(4.f, bw * 0.5f), i == highlight ? hi : bar);
+    }
+}
+
+void draw_arc_ring(DrawCtx *ctx, float cx, float cy, float radius, float thickness,
+                   float start_deg, float sweep_deg, Color c) {
+    if (fabsf(sweep_deg) < 0.5f) return;
+    float a0 = start_deg * ROYAL_PI / 180.f;
+    float amax = sweep_deg * ROYAL_PI / 180.f;
+    int steps = imax(4, (int)(fabsf(sweep_deg) / 2.5f));
+    float x0 = cx + cosf(a0) * radius, y0 = cy + sinf(a0) * radius;
+    for (int i = 1; i <= steps; i++) {
+        float a = a0 + amax * (i / (float)steps);
+        float x1 = cx + cosf(a) * radius, y1 = cy + sinf(a) * radius;
+        draw_line(ctx, x0, y0, x1, y1, thickness, c);
+        x0 = x1; y0 = y1;
+    }
+}
+
 void draw_line(DrawCtx *ctx, float x0, float y0, float x1, float y1, float thickness, Color c) {
     // AA capsule: distance from segment.
     float minx = fminf(x0, x1) - thickness, maxx = fmaxf(x0, x1) + thickness;

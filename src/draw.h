@@ -32,6 +32,21 @@ void draw_rect(DrawCtx *ctx, Rect r, Color c);
 void draw_round_rect(DrawCtx *ctx, Rect r, float radius, Color c);
 void draw_round_rect_ex(DrawCtx *ctx, Rect r, float radius, Color fill, Color border, float border_w);
 void draw_round_rect_shadow(DrawCtx *ctx, Rect r, float radius, float spread, Color c);
+void draw_round_rect_shadow_off(DrawCtx *ctx, Rect r, float radius, float spread, float dy, Color c);
+
+// Glass panes: translucency alone reads as a tinted rectangle, not glass. These add
+// the two cues that sell it — a bright top inner edge and a soft downward shadow.
+void draw_glass_pane(DrawCtx *ctx, Rect r, float radius, Color fill, Color edge, Color top_hi);
+void draw_specular_sweep(DrawCtx *ctx, Rect r, float radius, Color tint);
+
+// Ambient bloom: a soft radial light, drawn before any surface.
+void draw_bloom(DrawCtx *ctx, float cx, float cy, float radius_x, float radius_y, Color c);
+
+// Charts (decorative telemetry).
+void draw_sparkline(DrawCtx *ctx, Rect r, const float *pts, int n, Color stroke, Color fill);
+void draw_bars(DrawCtx *ctx, Rect r, const float *vals, int n, int highlight, Color bar, Color hi);
+void draw_arc_ring(DrawCtx *ctx, float cx, float cy, float radius, float thickness,
+                   float start_deg, float sweep_deg, Color c);
 void draw_line(DrawCtx *ctx, float x0, float y0, float x1, float y1, float thickness, Color c);
 void draw_circle(DrawCtx *ctx, float cx, float cy, float radius, Color c);
 void draw_ring(DrawCtx *ctx, float cx, float cy, float radius, float thickness, Color c);

@@ -1,5 +1,5 @@
 // Royal — design tokens.
-// One place to change the look. Colors are graphite/silver, no hue accents.
+// One place to change the look: gold on violet-black glass.
 #ifndef ROYAL_THEME_H
 #define ROYAL_THEME_H
 
@@ -38,14 +38,19 @@ typedef enum {
 } ButtonStyle;
 
 typedef struct {
-    // Surfaces (dark graphite).
+    // Backdrop (violet-black).
     Color bg;          // window backdrop
-    Color bg_deep;     // bars, rails
-    Color surface;     // cards
-    Color surface_hi;  // hover / raised cards
-    Color surface_lo;  // inset wells
-    Color glass;       // translucent panel fill
-    Color glass_edge;  // translucent panel border
+    Color bg_deep;     // recessed wells
+    Color bloom_gold;  // warm ambient light behind everything
+    Color bloom_cool;  // counter-blob so the gold doesn't go muddy
+
+    // Glass.
+    Color glass;       // tier-1 pane fill (translucent)
+    Color glass_hi;    // 1px top-edge highlight — the pane cue
+    Color glass_edge;  // pane border
+    Color float_panel; // tier-2 floaters
+    Color float_edge;  // floater border
+    Color surface_lo;  // inset wells / tracks
 
     // Lines.
     Color line;        // hairlines
@@ -55,17 +60,19 @@ typedef struct {
     // Text.
     Color text[TEXT_COUNT];
 
-    // Accent (silver).
-    Color accent;       // primary button fill
+    // Accent (royal gold).
+    Color accent;       // primary action fill
     Color accent_hi;    // hover
     Color accent_lo;    // pressed
-    Color accent_text;  // dark text on accent
+    Color accent_text;  // near-black text on gold
+    Color gold_glow;    // shadow bloom under primary actions
 
-    // Signals — kept desaturated so they read as "status", not decoration.
+    // Signals — kept away from gold so status never reads as brand.
     Color ok;
     Color warn;
     Color danger;
-    Color info;
+    Color info;   // charts, timelines
+    Color chart_fill;
 
     // Geometry.
     float radius_sm;

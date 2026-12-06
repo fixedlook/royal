@@ -1,41 +1,48 @@
 #include "theme.h"
 
-// Graphite + silver. Every surface is a neutral step; accent is warm-white metal.
+// Royal gold on a violet-black glass shell.
+// See docs/design/Color.md — this file and that note must stay in sync.
 const Theme g_theme = {
-    .bg          = { 11, 11, 12, 255 },
-    .bg_deep     = { 7, 7, 8, 255 },
-    .surface     = { 19, 20, 21, 255 },
-    .surface_hi  = { 27, 28, 30, 255 },
-    .surface_lo  = { 14, 15, 16, 255 },
-    .glass       = { 28, 29, 31, 178 },
-    .glass_edge  = { 255, 255, 255, 26 },
+    .bg          = { 8, 7, 11, 255 },       // #08070b
+    .bg_deep     = { 6, 5, 10, 255 },       // #06050a
+    .bloom_gold  = { 242, 193, 78, 18 },    // #f2c14e @ 7%
+    .bloom_cool  = { 44, 42, 94, 24 },      // #2c2a5e @ 9%
 
-    .line        = { 255, 255, 255, 18 },
-    .line_strong = { 255, 255, 255, 36 },
-    .line_glow   = { 255, 255, 255, 60 },
+    .glass       = { 27, 26, 32, 158 },     // #1b1a20 @ 62%
+    .glass_hi    = { 255, 255, 255, 36 },   // top edge highlight
+    .glass_edge  = { 255, 255, 255, 28 },   // pane border
+    .float_panel = { 33, 31, 38, 224 },     // floater fill
+    .float_edge  = { 255, 255, 255, 41 },   // floater border
+    .surface_lo  = { 18, 17, 23, 217 },     // inset wells
+
+    .line        = { 255, 255, 255, 16 },
+    .line_strong = { 255, 255, 255, 34 },
+    .line_glow   = { 242, 193, 78, 70 },
 
     .text = {
-        { 242, 243, 245, 255 },  // primary
-        { 172, 175, 180, 255 },  // secondary
-        { 124, 128, 134, 255 },  // muted
-        { 92, 96, 102, 255 },    // faint
-        { 16, 16, 18, 255 },     // on accent
+        { 246, 243, 234, 255 },  // primary   #f6f3ea
+        { 190, 184, 168, 255 },  // secondary #beb8a8
+        { 138, 133, 120, 255 },  // muted     #8a8578
+        { 95, 91, 82, 255 },     // faint     #5f5b52
+        { 26, 20, 5, 255 },      // on accent #1a1405
     },
 
-    .accent      = { 224, 226, 230, 255 },
-    .accent_hi   = { 244, 245, 247, 255 },
-    .accent_lo   = { 186, 189, 194, 255 },
-    .accent_text = { 16, 17, 19, 255 },
+    .accent      = { 242, 193, 78, 255 },   // #f2c14e
+    .accent_hi   = { 255, 217, 119, 255 },  // #ffd977
+    .accent_lo   = { 217, 165, 46, 255 },   // #d9a52e
+    .accent_text = { 26, 20, 5, 255 },      // #1a1405
+    .gold_glow   = { 242, 193, 78, 56 },    // 22%
 
-    .ok     = { 128, 168, 140, 255 },
-    .warn   = { 190, 166, 118, 255 },
-    .danger = { 186, 122, 122, 255 },
-    .info   = { 138, 158, 176, 255 },
+    .ok     = { 127, 191, 154, 255 },       // #7fbf9a
+    .warn   = { 224, 143, 90, 255 },        // #e08f5a
+    .danger = { 217, 100, 94, 255 },        // #d9645e
+    .info   = { 143, 168, 216, 255 },       // #8fa8d8
+    .chart_fill = { 143, 168, 216, 46 },    // info @ 18%
 
-    .radius_sm = 6.f,
-    .radius_md = 10.f,
-    .radius_lg = 14.f,
-    .radius_xl = 20.f,
+    .radius_sm = 8.f,
+    .radius_md = 12.f,
+    .radius_lg = 18.f,
+    .radius_xl = 24.f,
     .hairline  = 1.f,
 };
 

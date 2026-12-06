@@ -13,7 +13,7 @@ void app_init(void) {
     g_app.setting_ahk_backend = false;
     g_app.setting_sound = true;
     g_app.setting_speed = 1.f;
-    g_app.build_id = "0.1.0-foundation";
+    g_app.build_id = "0.2.0-gold";
     g_app.assistant_scan = 0.f;
     g_app.assistant_focus = 0;
 }
