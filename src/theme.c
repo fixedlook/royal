@@ -19,12 +19,17 @@ const Theme g_theme = {
     .line_strong = { 255, 255, 255, 34 },
     .line_glow   = { 242, 193, 78, 70 },
 
+    // Text ramp, contrast-checked against the panel interior (#151419).
+    // These were previously far too dim: `faint` sat at 2.7:1 and `muted` at
+    // 5.0:1, so any 13.5px label using them rendered as unreadable mush no
+    // matter how good the glyph rasterisation was. Body-size text needs 4.5:1;
+    // small mono labels need more, not less. tools/check_contrast.py enforces it.
     .text = {
-        { 246, 243, 234, 255 },  // primary   #f6f3ea
-        { 190, 184, 168, 255 },  // secondary #beb8a8
-        { 138, 133, 120, 255 },  // muted     #8a8578
-        { 95, 91, 82, 255 },     // faint     #5f5b52
-        { 26, 20, 5, 255 },      // on accent #1a1405
+        { 246, 243, 234, 255 },  // primary    16.5:1  #f6f3ea
+        { 198, 192, 176, 255 },  // secondary  10.2:1  #c6c0b0
+        { 168, 162, 146, 255 },  // muted       7.2:1  #a8a292
+        { 138, 133, 118, 255 },  // faint       5.0:1  #8a8576
+        { 26, 20, 5, 255 },      // on accent            #1a1405
     },
 
     .accent      = { 242, 193, 78, 255 },   // #f2c14e

@@ -119,6 +119,9 @@ jobs:
       - name: Check the updater's safety invariants
         run: python3 tools/check_updater_guards.py
 
+      - name: Check text legibility
+        run: python3 tools/check_contrast.py
+
       - name: Build and run the interaction test
         run: |
           mkdir -p build

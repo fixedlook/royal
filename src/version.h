@@ -3,9 +3,9 @@
 #ifndef ROYAL_VERSION_H
 #define ROYAL_VERSION_H
 
-#define ROYAL_VERSION      "0.3.4"
+#define ROYAL_VERSION      "0.3.5"
 #define ROYAL_VERSION_MAJOR 0
 #define ROYAL_VERSION_MINOR 3
-#define ROYAL_VERSION_PATCH 4
+#define ROYAL_VERSION_PATCH 5
 
 #endif
