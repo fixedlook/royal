@@ -138,17 +138,28 @@ jobs:
               # A real UI is rich but not photographic noise.
               check("palette", 200 < unique < 200000, "unique=" + str(unique))
 
-              # Layout: dark sidebar band on the left, lighter content to the right.
+              # Layout signature of the gold/glass design: a narrow glass nav bar
+              # across the top, a gold accent somewhere in the frame, and a
+              # genuinely dark backdrop below the content.
               def mean_lum(box):
                   px = list(im.crop(box).convert("L").getdata())
                   return sum(px) / float(len(px))
 
-              sidebar = mean_lum((0, 100, 200, h - 100))
-              content = mean_lum((320, 100, w - 60, h - 100))
-              # Compact layouts widen the sidebar and soften the gap, so only a
-              # small separation is demanded.
-              check("sidebar darker than content", sidebar + 1 < content,
-                    "sidebar=" + format(sidebar, ".1f") + " content=" + format(content, ".1f"))
+              bar = mean_lum((40, 20, w - 40, 66))          # floating nav pane
+              body = mean_lum((40, int(h * 0.55), w - 40, h - 12))
+              check("nav bar renders", bar > 4.0, "nav_lum=" + format(bar, ".1f"))
+              check("dark backdrop below", body < 60.0, "body_lum=" + format(body, ".1f"))
+
+              # Gold must be present. This smoke test only renders Overview, where
+              # gold covers ~2.4% of the frame (primary button, headline, nav pill).
+              # Sparser screens (About, Help) sit near 0.01%, so the threshold is
+              # deliberately tied to this one screen rather than the whole app.
+              gold = 0
+              for n, (r, g, b) in colors:
+                  if r > 150 and g > 120 and b < 140 and r - b > 55 and g - b > 25:
+                      gold += n
+              gold_frac = gold / float(w * h)
+              check("gold accent present", gold_frac > 0.004, "gold_frac=" + format(gold_frac, ".4f"))
 
               # Glyph density: sparse screens (About) must still clear this.
               lum = im.convert("L")
