@@ -5,6 +5,74 @@ still unproven. This is the note to read before proposing a redesign.
 
 ---
 
+## 2025-12-06 · v0.4.0 — third report of the same update loop
+
+**Reported as** the loop again, after two releases claiming to fix it: downloads,
+closes, never reopens, reopened by hand it is still the old version, and it asks to
+be moved to the update folder again.
+
+**The sentence that solved it**
+
+> "it closes the app but it doesnt open it again ... still in the old version"
+
+If the swap had run, even a failed relaunch would leave the *new* version on disk.
+Still being old means **nothing was ever swapped**, which means the helper never
+did its job. Everything I had fixed in v0.3.7/v0.3.8 was downstream of a helper
+that was not running at all.
+
+**Three faults**
+
+1. **The helper path was unquoted.** `se.lpParameters = script` hands cmd.exe a raw
+   `C:\Users\John Smith\AppData\Local\Royal\royal-update.cmd`. Account names
+   with a space are common, and cmd splits the line there: it tried to run
+   `C:\Users\John`. Instant failure, no log. The app had already quit — because
+   `ShellExecuteEx` succeeded, and it only started cmd.exe.
+2. **The app quit on faith.** There was no check that the helper did anything. The
+   only record was the helper's log, which does not exist when the helper never
+   starts. The failure was structurally unobservable.
+3. **The wait loop was wrong three ways.** `tasklist | find "<pid>"` is a substring
+   match, so PID 4568 also matched 14568 and unrelated columns — it could wait
+   forever on a dead process. The replacement matched tasklist's English status
+   text, which never matches on a non-English Windows. Redirecting tasklist to a
+   file failed too: it writes that INFO line to stdout, so the file is never empty.
+
+**Fixes**
+
+| | change |
+|---|---|
+| path | `/c "<path>"` |
+| trust | wait for the helper's first log line before quitting; stay open with an error if it never appears |
+| waiting | retry the **file move** instead of polling process lists — Windows fails the move while the exe is held, which is the exact condition that matters |
+| watchdog | same probe, and 4s → 10s (4s is shorter than a cold start under antivirus) |
+
+**Diagnostics, because three blind rounds was the real failure**
+
+`%LOCALAPPDATA%\Royal\royal-trace.txt` now records the exact command line, the
+`ShellExecuteEx` result and error code, the handshake outcome, and on each start the
+version, managed status and previous attempt's result. The helper's log is renamed
+to `royal-update.prev.log` instead of deleted, so evidence survives.
+
+**Guards** — five new, each from a bug above, each verified to fail against the old
+source: quoted helper path, no substring PID matching, retry-based swap,
+quit-after-handshake, every failure path relaunching.
+
+**Lesson**
+
+Three releases, three "root causes", because each time I fixed the most *plausible*
+next failure instead of establishing what actually happened. The word "again" in a
+report should stop the patching and start the instrumentation. With a trace file
+and a handshake, the next failure names itself instead of needing another three
+guesses — and the app no longer commits to quitting before the work is verified,
+so the worst case is now a visible error rather than a closed window.
+
+**Still unproven**
+
+- cmd.exe cannot run in this harness. The quoting fix follows documented parsing
+  rules, not an executed test. That is precisely why the handshake exists: if the
+  helper still fails to start for any other reason, the app stays open and says so.
+
+---
+
 ## 2025-12-06 · v0.3.9 — "pixelated/blurry, especially small text, thin borders, icons"
 
 **Reported as** a persistent softness across everything small, after several rounds
