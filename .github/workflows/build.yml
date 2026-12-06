@@ -84,11 +84,14 @@ jobs:
           name: Royal-windows-x64
           path: build
 
-      - name: Install wine + virtual display
+      - name: Install wine, virtual display and Pillow
         run: |
           sudo dpkg --add-architecture i386 || true
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends wine64 xvfb
+          # The frame analysis below needs Pillow; the windows job installs it
+          # separately and this job cannot see that environment.
+          python3 -m pip install --quiet --break-system-packages pillow
 
       - name: Run the app under Wine and have it save its own frame
         run: |
@@ -106,8 +109,13 @@ jobs:
       - name: Check the frame is a real UI
         run: |
           python3 - <<'PY'
-          import pathlib, sys
-          from PIL import Image
+          import pathlib, sys, traceback
+          try:
+              from PIL import Image
+          except Exception:
+              traceback.print_exc()
+              pathlib.Path("build/smoke-stats.txt").write_text("PIL unavailable\n")
+              sys.exit(1)
 
           stats_path = pathlib.Path("build/smoke-stats.txt")
           lines, fails = [], []
@@ -143,8 +151,7 @@ jobs:
               check("sidebar darker than content", sidebar + 1 < content,
                     "sidebar=" + format(sidebar, ".1f") + " content=" + format(content, ".1f"))
 
-              # Text has to be there: the brightest pixels must exist in volume.
-              # Any glyphs at all: sparse screens (About) still clear this.
+              # Glyph density: sparse screens (About) must still clear this.
               lum = im.convert("L")
               bright = sum(n for n, v in (lum.getcolors(256) or []) if v > 170)
               frac = bright / float(w * h)
@@ -175,7 +182,6 @@ jobs:
         if: always()
         with:
           name: Royal-smoke-screenshot
-          if: always()
           path: |
             build/smoke.png
             build/smoke.bmp
