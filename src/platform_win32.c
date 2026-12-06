@@ -156,8 +156,16 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DPICHANGED: {
         p->scale = (float)HIWORD(wp) / 96.f;
         RECT *r = (RECT *)lp;
+        // The suggested rect is in the NEW monitor's physical pixels. Take it,
+        // then size the buffer explicitly: relying on the resulting WM_SIZE to
+        // arrive before the next paint leaves one frame drawn at the old scale,
+        // which reads as a flash of blur right after dragging to another display.
         SetWindowPos(hwnd, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top,
                      SWP_NOZORDER | SWP_NOACTIVATE);
+        RECT cr;
+        GetClientRect(hwnd, &cr);
+        resize_buffers(p, cr.right - cr.left, cr.bottom - cr.top);
+        InvalidateRect(hwnd, NULL, FALSE);
         return 0;
     }
     case WM_MOUSEMOVE: {
@@ -247,7 +255,60 @@ static void enable_dark_titlebar(HWND hwnd) {
     DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
 }
 
+// DPI awareness must be set BEFORE any window exists.
+//
+// Windows latches a process's awareness at the first USER32 call that touches a
+// window (RegisterClass/CreateWindow/GetDC). Declaring it afterwards returns
+// FALSE and is silently ignored -- and because the return value was not checked,
+// the app ran the whole time as DPI-UNAWARE: Windows rendered it into a
+// 96-DPI virtual surface and stretched the result to the real display. Every
+// glyph, 1px hairline and icon was resampled by DWM, which is precisely the
+// "blurry, especially small text, thin borders and icons" report.
+static void declare_dpi_awareness(void) {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (!user32) return;
+
+    // Windows 10 1703+. Resolved at runtime so the exe still starts on older
+    // Windows instead of failing the loader with "entry point not found".
+    typedef BOOL (WINAPI *SetCtxFn)(void *);
+    SetCtxFn set_ctx = (SetCtxFn)GetProcAddress(user32, "SetProcessDpiAwarenessContext");
+    if (set_ctx && set_ctx((void *)DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return;
+
+    // Windows 8.1 fallback: per-monitor v1.
+    typedef HRESULT (WINAPI *SetAwarenessFn)(int);
+    SetAwarenessFn set_aware = (SetAwarenessFn)GetProcAddress(GetModuleHandleW(L"shcore.dll"),
+                                                             "SetProcessDpiAwareness");
+    if (set_aware) {
+        enum { PROCESS_PER_MONITOR_DPI_AWARE = 2 };
+        if (set_aware(PROCESS_PER_MONITOR_DPI_AWARE) == 0) return;
+    }
+
+    // Vista+ fallback: system DPI aware. Better than unaware: no bitmaps get
+    // stretched, only the window size is chosen against the system DPI.
+    // Resolved dynamically like the rest so the import table stays free of
+    // version-specific entry points.
+    typedef BOOL (WINAPI *SetAwareFn)(void);
+    SetAwareFn set_legacy = (SetAwareFn)GetProcAddress(user32, "SetProcessDPIAware");
+    if (set_legacy) set_legacy();
+}
+
+static UINT query_system_dpi(void) {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (user32) {
+        typedef UINT (WINAPI *GetDpiFn)(void);
+        GetDpiFn get_dpi = (GetDpiFn)GetProcAddress(user32, "GetDpiForSystem");
+        if (get_dpi) return get_dpi();
+    }
+    HDC sdc = GetDC(NULL);
+    UINT dpi = 96;
+    if (sdc) { dpi = (UINT)GetDeviceCaps(sdc, LOGPIXELSY); ReleaseDC(NULL, sdc); }
+    return dpi ? dpi : 96;
+}
+
 Platform *platform_create(const PlatformConfig *cfg) {
+    // Nothing may create a window before this line.
+    declare_dpi_awareness();
+
     Platform *p = (Platform *)calloc(1, sizeof(Platform));
     p->cfg = *cfg;
     g_platform = p;
@@ -257,23 +318,12 @@ Platform *platform_create(const PlatformConfig *cfg) {
     HINSTANCE inst = GetModuleHandleW(NULL);
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
 
-    // These three are Windows 10 1703+ exports. Calling them directly puts them
-    // in the static import table, and the loader then refuses to start the exe on
-    // anything older ("entry point not found") -- the README promises Windows 10
-    // without a build qualifier, so they must be resolved at runtime and degrade
-    // gracefully instead.
-    typedef BOOL (WINAPI *SetCtxFn)(void *);
-    typedef UINT (WINAPI *GetDpiFn)(void);
+    // AdjustWindowRectExForDpi is Windows 10 1703+. Resolved at runtime for the
+    // same reason as the awareness call above; it is not in the static import
+    // table so the exe still loads on older Windows.
     typedef BOOL (WINAPI *AdjRectDpiFn)(LPRECT, DWORD, BOOL, DWORD, UINT);
-    SetCtxFn p_set_ctx = NULL;
-    GetDpiFn p_get_dpi = NULL;
     AdjRectDpiFn p_adj_dpi = NULL;
-    if (user32) {
-        p_set_ctx = (SetCtxFn)GetProcAddress(user32, "SetProcessDpiAwarenessContext");
-        p_get_dpi = (GetDpiFn)GetProcAddress(user32, "GetDpiForSystem");
-        p_adj_dpi = (AdjRectDpiFn)GetProcAddress(user32, "AdjustWindowRectExForDpi");
-    }
-    if (p_set_ctx) p_set_ctx((void *)DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (user32) p_adj_dpi = (AdjRectDpiFn)GetProcAddress(user32, "AdjustWindowRectExForDpi");
 
     WNDCLASSEXW wc;
     memset(&wc, 0, sizeof(wc));
@@ -287,21 +337,15 @@ Platform *platform_create(const PlatformConfig *cfg) {
     wc.lpszClassName = L"RoyalWindow";
     RegisterClassExW(&wc);
 
-    // cfg->width/height are LOGICAL (the layout's own coordinate space). The
-    // window is created with physical pixels, so it must be scaled by the
-    // monitor DPI or the layout only fills part of it and every glyph is
-    // rendered at the smaller logical size: on a 150% display a 1440x900 logical
-    // layout was asking for a 1440x900 *physical* window, i.e. a 960x600 logical
-    // area, so 13.5px nav text really drew at 13.5px and its 0.68px stems broke
-    // into fragments. Scale the request and clamp it to the work area.
-    // Fall back to the GDI system DPI when the modern query is unavailable.
-    UINT dpi = 96;
-    if (p_get_dpi) {
-        dpi = p_get_dpi();
-    } else {
-        HDC sdc = GetDC(NULL);
-        if (sdc) { dpi = (UINT)GetDeviceCaps(sdc, LOGPIXELSY); ReleaseDC(NULL, sdc); }
-    }
+    // cfg->width/height are LOGICAL (the layout's own coordinate space) and the
+    // window is created in physical pixels, so the request is scaled by the
+    // system DPI and clamped to the screen.
+    //
+    // This only makes sense now that the process is actually DPI-aware: when it
+    // was not, Windows already reported a 96-DPI virtual size, so scaling on top
+    // of that compounded the error. The two have to be right together -- declared
+    // awareness first, then sized against the real DPI.
+    UINT dpi = query_system_dpi();
     if (dpi < 96) dpi = 96;
     float dpi_scale = (float)dpi / 96.f;
     if (dpi_scale < 1.f) dpi_scale = 1.f;

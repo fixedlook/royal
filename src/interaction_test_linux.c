@@ -182,6 +182,38 @@ int main(void) {
             for (int x = 0; x < HW; x++)
                 if (((big[(size_t)y * HW + x] >> 16) & 0xff) > 40) lit++;
         expect("hi-dpi render reaches the bottom of the window", lit > 2000);
+
+        // Passing the test above is also what a *stretched* buffer does, so it
+        // does not prove the render is sharp. Measure the thing an upscale
+        // cannot fake: edge contrast.
+        //
+        // A correct frame is rasterised straight into the physical buffer, so
+        // 1px borders and glyph edges land on real pixel boundaries and the
+        // steepest neighbour-to-neighbour step stays high. A surface that gets
+        // resampled -- which is what Windows does to a DPI-unaware window --
+        // smears every edge across 2-3 pixels and the maximum step collapses.
+        //
+        // Measured on this build: native max step 147, bilinear-upscaled 94,
+        // strong-gradient pixel count 4541 vs 1155. The threshold sits between
+        // them with room either side.
+        {
+            int max_step = 0;
+            long strong = 0;
+            for (int y = (int)(bar_h * 1.5f) + 4; y < HH - 4; y++) {
+                for (int x = 1; x < HW - 1; x++) {
+                    u32 a = big[(size_t)y * HW + x];
+                    u32 b = big[(size_t)y * HW + x - 1];
+                    int la = (int)((((a >> 16) & 0xff) * 3 + ((a >> 8) & 0xff) * 4 + (a & 0xff) * 5) / 12);
+                    int lb = (int)((((b >> 16) & 0xff) * 3 + ((b >> 8) & 0xff) * 4 + (b & 0xff) * 5) / 12);
+                    int g = la > lb ? la - lb : lb - la;
+                    if (g > 18) strong++;
+                    if (g > max_step) max_step = g;
+                }
+            }
+            expect("hi-dpi frame has full-contrast edges", max_step >= 120);
+            expect("hi-dpi frame keeps its fine detail", strong >= 2500);
+        }
+
         g_app.dpi = 1.f;
         free(big);
     }
