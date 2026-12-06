@@ -5,6 +5,72 @@ still unproven. This is the note to read before proposing a redesign.
 
 ---
 
+## 2025-12-06 · v0.3.4 — "check for updates" killed the app
+
+**User report**
+
+> "check for updates is broken i clicked it and then it closed the app and didnt opne
+> again so i went and opened it manually but it closes after 1s"
+
+A self-updater turned a shipping product into one that could not start. Three
+independent faults, each individually survivable, combined into an unrecoverable
+state.
+
+**Fault 1 — it quit without proving the relaunch worked**
+
+Clicking any update control while running the downloaded exe copied Royal into
+`%LOCALAPPDATA%\Royal`, launched that copy, and posted a quit message on the very
+next statement. Nothing checked that the managed copy had actually started. If
+copying half-worked, the window closed and nothing replaced it.
+
+**Fault 2 — the swap was ordered backwards**
+
+The helper script did this:
+
+```bat
+tar -xf download.zip -C install_dir      REM unpacks straight over Royal.exe
+move /y download download.next           REM at this point Royal.exe is already gone
+```
+
+The zip is unpacked **into the live install directory**, so `tar` overwrites
+`Royal.exe` while it is still the only good copy. The PE check existed but ran
+*after* the overwrite, and `.old` was only created later still. A truncated
+download, a redirected HTML error page, or an interrupted extraction leaves a
+corrupt exe and no backup. Then the script deleted itself regardless of outcome,
+so the damage was permanent and invisible.
+
+**Fault 3 — the script was one 33-argument `fprintf`**
+
+Ordering mistakes there are invisible on inspection and produce a helper that
+moves the wrong file. It is now a sequence of `fprintf` calls, one substitution
+each.
+
+**The fix**
+
+- Installing from an unmanaged location copies, reports where the managed copy
+  lives, and **stays open**. Quitting is gated on the helper genuinely launching.
+- The helper stages to `Royal.exe.next`, refuses to continue unless unpacking
+  produced an exe over 100 KB, moves the current build to `.old` only after that
+  verification, logs each step, restores the backup on any late failure, and
+  rolls back automatically if the new build exits within four seconds.
+- Startup deletes stale `royal-update.cmd` / `.next` / `.bad` files so a
+  half-finished swap cannot keep breaking launch.
+
+**Why it shipped broken at all**
+
+`src/updater.c` is `#ifdef _WIN32`; the Linux harness never compiles it, and none
+of these are compile errors anyway. `tools/check_updater_guards.py` now asserts
+the structural invariants statically and runs in CI and in `tools/screenshot.sh`.
+Against the old updater it reports six failures.
+
+**What is still unproven**
+
+The new helper has not been executed on Windows. It is validated by reading the
+generated batch file, checking its control flow, and static guards — not by a
+real end-to-end update. That is a weaker standard than the rest of this project.
+
+---
+
 ## 2025-12-06 · v0.3.3 — "everything so low quality and pixelated"
 
 **User report**
