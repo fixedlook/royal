@@ -448,30 +448,72 @@ static bool pref_path(char *out, DWORD cap) {
     return true;
 }
 
+// Preferences are a tiny key=value file. The first line is still a bare "on"/"off"
+// for install state so files written by earlier builds keep working.
+static void save_prefs(void) {
+    char pref[MAX_PATH];
+    if (!pref_path(pref, MAX_PATH)) return;
+    FILE *f = fopen(pref, "wb");
+    if (!f) return;
+    fprintf(f, "%s\n", g_updater.installed ? "on" : "off");
+    fprintf(f, "auto=%d\n", g_updater.auto_apply ? 1 : 0);
+    fprintf(f, "interval=%d\n", g_updater.interval_hours);
+    fclose(f);
+}
+
+static void load_prefs(void) {
+    char pref[MAX_PATH];
+    if (!pref_path(pref, MAX_PATH)) return;
+    FILE *f = fopen(pref, "rb");
+    if (!f) return;
+
+    char line[64];
+    bool first = true;
+    while (fgets(line, sizeof(line), f)) {
+        if (first) {
+            g_updater.installed = strstr(line, "on") != NULL;
+            first = false;
+            continue;
+        }
+        int v = 0;
+        if (sscanf(line, "auto=%d", &v) == 1) g_updater.auto_apply = v != 0;
+        else if (sscanf(line, "interval=%d", &v) == 1 && v >= 0) g_updater.interval_hours = v;
+    }
+    fclose(f);
+}
+
 void updater_init(void) {
     memset(&g_updater, 0, sizeof(g_updater));
     g_updater.state = UPDATE_IDLE;
+    // Defaults: automatic checking on, automatic apply OFF. Nothing changes itself
+    // under the user until they explicitly ask for that.
+    g_updater.auto_apply = false;
+    g_updater.interval_hours = 6;
     lstrcpynA(g_updater.status, "Updates are off", (int)sizeof(g_updater.status));
 
-    char dir[MAX_PATH], pref[MAX_PATH], self[MAX_PATH];
+    char dir[MAX_PATH], self[MAX_PATH];
     if (!managed_dir(dir, MAX_PATH) || !exe_path(self, MAX_PATH)) return;
 
     snprintf(g_stage_exe, sizeof(g_stage_exe), "%s\\Royal.exe.next", dir);
 
-    if (!pref_path(pref, MAX_PATH)) return;
-    FILE *f = fopen(pref, "rb");
-    if (!f) return;
-    char line[32] = {0};
-    if (fgets(line, sizeof(line), f)) {
-        g_updater.installed = strstr(line, "on") != NULL;
-    }
-    fclose(f);
+    load_prefs();
 
     if (g_updater.installed) {
         g_updater.state = UPDATE_CHECKING;
         set_status("Checking for updates…");
         start_worker();
     }
+}
+
+void updater_set_auto_apply(bool on) {
+    g_updater.auto_apply = on;
+    save_prefs();
+}
+
+void updater_set_interval(int hours) {
+    if (hours < 0) hours = 0;
+    g_updater.interval_hours = hours;
+    save_prefs();
 }
 
 void updater_shutdown(void) {
@@ -525,7 +567,20 @@ void updater_check_async(void) {
     }
 }
 
+static void install_staged(bool relaunch);
+
 void updater_tick(void) {
+    // Periodic re-check so a long-running session still notices new builds.
+    if (g_updater.installed && g_updater.state != UPDATE_CHECKING &&
+        g_updater.state != UPDATE_DOWNLOADING && g_updater.state != UPDATE_READY) {
+        g_updater.since_check += 0.016f;
+        float interval = (float)g_updater.interval_hours * 3600.f;
+        if (interval > 0.f && g_updater.since_check >= interval) {
+            g_updater.since_check = 0.f;
+            updater_check_async();
+        }
+    }
+
     if (!g_job.done || InterlockedCompareExchange(&g_busy, 0, 0) != 0) return;
     if (g_updater.state == UPDATE_READY) return;   // already staged
 
@@ -547,9 +602,30 @@ void updater_tick(void) {
     g_updater.progress = 1.f;
     g_updater.state = UPDATE_READY;
     snprintf(g_updater.status, sizeof(g_updater.status), "%s downloaded — restart to apply", g_job.tag);
+
+    // Endgame: with auto-apply on, the update installs itself rather than waiting
+    // for a button. The swap only happens on a clean exit, so it can never
+    // interrupt a recording or a running macro.
+    if (g_updater.auto_apply) {
+        snprintf(g_updater.status, sizeof(g_updater.status),
+                 "Restarting to install %s…", g_job.tag);
+        updater_apply_and_relaunch();
+    }
 }
 
-void updater_apply_and_relaunch(void) {
+// Install a staged update on a user-initiated quit, without relaunching. This is
+// what makes "it just updates itself" true even when the user closes the window
+// while a build is staged.
+void updater_apply_on_exit(void) {
+    if (!g_updater.installed || !g_updater.auto_apply) return;
+    if (g_updater.state != UPDATE_READY || !g_job.file[0]) return;
+    install_staged(false);
+}
+
+// Writes and launches the helper that swaps the binary. `relaunch` controls
+// whether the helper starts Royal again afterwards: true for an in-app update,
+// false when we are already on the way out.
+static void install_staged(bool relaunch) {
     if (g_updater.state != UPDATE_READY || !g_job.file[0]) return;
 
     char dir[MAX_PATH], self[MAX_PATH], script[MAX_PATH];
@@ -564,6 +640,9 @@ void updater_apply_and_relaunch(void) {
     }
 
     DWORD pid = GetCurrentProcessId();
+    char launch_line[512];
+    snprintf(launch_line, sizeof(launch_line), "start \"\" \"%s\"\r\n", self);
+    const char *no_launch = "";
     // The helper waits for this process to exit, unpacks if needed, swaps the
     // binaries, removes itself, then starts the new build.
     fprintf(f,
@@ -586,7 +665,7 @@ void updater_apply_and_relaunch(void) {
         "  )\r\n"
         ")\r\n"
         "del /f /q \"%s\" >nul 2>&1\r\n"
-        "start \"\" \"%s\"\r\n"
+        "%s"
         "del /f /q \"%%~f0\" >nul 2>&1\r\n",
         pid, pid,
         dir,
@@ -597,7 +676,7 @@ void updater_apply_and_relaunch(void) {
         dir,
         dir, self,
         g_job.file,
-        self);
+        relaunch ? launch_line : no_launch);
 
     fclose(f);
 
@@ -610,11 +689,15 @@ void updater_apply_and_relaunch(void) {
     if (ShellExecuteExA(&se)) {
         g_updater.state = UPDATE_READY;
         set_status("Restarting to finish the update…");
-        PostQuitMessage(0);
+        if (relaunch) PostQuitMessage(0);
     } else {
         set_status("Could not start the update helper");
         g_updater.state = UPDATE_FAILED;
     }
+}
+
+void updater_apply_and_relaunch(void) {
+    install_staged(true);
 }
 
 const char *updater_state_label(void) {

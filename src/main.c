@@ -126,6 +126,7 @@ int main(int argc, char **argv) {
         sleep_ms(12);
     }
     platform_destroy(p);
+    updater_apply_on_exit();
     assets_free();
     draw_shutdown();
     return 0;

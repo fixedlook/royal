@@ -805,24 +805,71 @@ static void panel_about(DrawCtx *ctx, Rect c) {
                       rect(disc.x + 20.f, disc.y + 48.f, disc.w - 40.f, disc.h - 64.f),
                       g_theme.text[TEXT_SECONDARY], 4.f);
 
-    // Update status lives here rather than in Settings: it is a fact about this
-    // build, and it is the first thing to check when something looks wrong.
+    // Update state lives here rather than in Settings: it is a fact about this
+    // build, and the first thing to check when something looks wrong.
     float uy = card.y + 372.f;
-    if (uy + 96.f < rect_bottom(card)) {
-        Rect up = rect(card.x + 40.f, uy, fminf(card.w * 0.56f, 620.f), 92.f);
+    float uw = fminf(card.w * 0.62f, 700.f);
+    if (uy + 150.f < rect_bottom(card)) {
+        Rect up = rect(card.x + 40.f, uy, uw, 138.f);
         draw_round_rect_ex(ctx, up, g_theme.radius_md, rgba(255, 255, 255, 3), g_theme.line, 1.f);
+
         draw_text(ctx, FONT_MONO_SM, "UPDATES", up.x + 20.f, up.y + 16.f, g_theme.text[TEXT_FAINT]);
-        draw_text(ctx, FONT_BODY_MED, g_updater.installed ? "Installed and up to date" : "Not installed",
-                  up.x + 20.f, up.y + 34.f, g_theme.text[TEXT_PRIMARY]);
-        draw_text_ellipsis(ctx, FONT_BODY, g_updater.installed
-                               ? "Royal replaces itself in place when a newer build is published."
-                               : "Use Install for updates to let Royal manage its own versions.",
-                           up.x + 20.f, up.y + 56.f, up.w - 150.f, g_theme.text[TEXT_SECONDARY]);
+
+        Color st = g_updater.state == UPDATE_FAILED ? g_theme.danger
+                 : (g_updater.state == UPDATE_READY ? g_theme.accent
+                 : (g_updater.state == UPDATE_UP_TO_DATE ? g_theme.ok : g_theme.text[TEXT_SECONDARY]));
+        draw_text(ctx, FONT_BODY_MED, updater_state_label(), up.x + 20.f, up.y + 34.f, st);
+
+        char detail[200];
+        if (g_updater.installed) {
+            snprintf(detail, sizeof(detail), "%s  ·  checks every %dh",
+                     g_updater.status, g_updater.interval_hours);
+        } else {
+            snprintf(detail, sizeof(detail), "%s",
+                     g_updater.status[0] ? g_updater.status
+                                         : "Off. Turn on to install updates automatically.");
+        }
+        draw_text_ellipsis(ctx, FONT_BODY, detail, up.x + 20.f, up.y + 56.f, up.w - 210.f,
+                           g_theme.text[TEXT_MUTED]);
+
         UiCtx uc = {0};
-        Rect btn = rect(rect_right(up) - 120.f, up.y + 30.f, 100.f, 34.f);
-        if (ui_button(&uc, ctx, btn, g_updater.installed ? "Check now" : "Install",
-                      BTN_SECONDARY, ICON_DOWNLOAD)) {
-            updater_install_or_check();
+
+        // Master switch: this is the "enable autoupdater" control.
+        bool on = g_updater.installed && g_updater.auto_apply;
+        Rect tg = rect(rect_right(up) - 66.f, up.y + 30.f, 40.f, 22.f);
+        bool tw = on;
+        if (ui_toggle(&uc, ctx, tg, &tw) && tw != on) {
+            if (tw) {
+                // Turning it on registers the managed copy and starts checking.
+                if (!g_updater.installed) updater_install_or_check();
+                updater_set_auto_apply(true);
+                app_toast("Auto-update on. Royal will keep itself current.", g_theme.ok);
+            } else {
+                updater_set_auto_apply(false);
+                app_toast("Auto-update off. Royal will only update when you ask.", g_theme.text[TEXT_SECONDARY]);
+            }
+        }
+        draw_text(ctx, FONT_BODY, "Auto-update", rect_right(up) - 80.f - 92.f, up.y + 33.f,
+                  g_theme.text[TEXT_SECONDARY]);
+
+        // Secondary action: manual check / install / restart now.
+        Rect btn = rect(up.x + 20.f, rect_bottom(up) - 46.f, 150.f, 32.f);
+        const char *label = "Install for updates";
+        ButtonStyle style = BTN_SECONDARY;
+        IconId icon = ICON_DOWNLOAD;
+        if (g_updater.state == UPDATE_READY) { label = "Restart now"; icon = ICON_PLAY; style = BTN_PRIMARY; }
+        else if (g_updater.installed)       { label = "Check for updates"; }
+        if (ui_button(&uc, ctx, btn, label, style, icon)) {
+            if (g_updater.state == UPDATE_READY) updater_apply_and_relaunch();
+            else updater_install_or_check();
+        }
+
+        if (g_updater.installed) {
+            draw_text_ellipsis(ctx, FONT_BODY, g_updater.auto_apply
+                                   ? "Updates install themselves when you close Royal."
+                                   : "Royal will notify you, but will not restart on its own.",
+                               up.x + 186.f, rect_bottom(up) - 36.f, up.w - 386.f,
+                               g_theme.text[TEXT_FAINT]);
         }
     }
 

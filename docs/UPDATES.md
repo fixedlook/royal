@@ -9,10 +9,11 @@ Royal manages its own versions. Download it once; after that it replaces itself.
 2. Open **About** and press **Install**. Royal copies itself to
    `%LOCALAPPDATA%\Royal\Royal.exe`, relaunches from there, and turns on update
    checks. That copy is the one it will keep up to date.
-3. When a newer build is published, About shows *Restart to update*. Press **Go**
-   (or the button in Settings → Updates). Royal downloads the new exe, exits,
-   swaps the file and relaunches itself. The previous binary is kept as
-   `Royal.exe.old`.
+3. Turn on **Auto-update** (the toggle next to *Install for updates*).
+4. Done. Royal now checks every 6 hours, downloads any newer build in the
+   background, and installs it when you close the window — the next launch is the
+   new version. It never interrupts you mid-session and never swaps a binary while
+   a recording is open. The previous build is kept as `Royal.exe.old`.
 
 Nothing runs elevated. Nothing installs a service. No registry keys.
 
@@ -25,6 +26,18 @@ Nothing runs elevated. Nothing installs a service. No registry keys.
 | Compare | `ROYAL_VERSION` (from `VERSION`) vs the tag. Only strictly newer builds download. |
 | Download | The asset is written to `%LOCALAPPDATA%\Royal\Royal.exe.next` — next to the running exe, never over it. |
 | Swap | A generated `royal-update.cmd` waits for the current PID to exit, replaces the binary, and relaunches. It deletes itself afterwards. |
+| Auto-apply | With the toggle on, a staged update installs on quit (no relaunch needed) or immediately after download, whichever comes first. With it off, Royal flags the update and waits for you. |
+
+### The three states you can be in
+
+| Auto-update | Behaviour |
+| --- | --- |
+| **Off** (default) | Nothing is downloaded unless you press a button. |
+| **On** | Checks every 6 h, downloads quietly, installs on exit. |
+| Not installed yet | Royal has not copied itself to `%LOCALAPPDATA%`, so it cannot replace its own exe. Press *Install for updates* once. |
+
+Settings persist in `%LOCALAPPDATA%\Royal\update.txt` as `installed / auto / interval`.
+Files written by 0.3.0 (a single `on` line) still load correctly.
 
 Network access is WinHTTP. No third-party libraries, no installer framework.
 
